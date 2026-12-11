@@ -16,11 +16,16 @@ const Bibi = {
 };
 
 Bibi.Arguments = (() => {
-    const KRE = /^\-+([\w\d_\-]+)$/;
+    const KRE = /^\-+([\w\d_\-]+)(?:=(.*))?$/;
     let CurrentKey = null;
     return process.argv.reduce((As, KoV) => {
-             if(KRE.test(KoV)) CurrentKey = KoV.replace(KRE, '$1'), As[CurrentKey] = true;
-        else if(CurrentKey) As[CurrentKey] = KoV, CurrentKey = null;
+        const M = KoV.match(KRE);
+        if(M) {
+            if(M[2] !== undefined) As[M[1]] = M[2], CurrentKey = null;
+            else CurrentKey = M[1], As[CurrentKey] = true;
+        } else if(CurrentKey) {
+            As[CurrentKey] = KoV, CurrentKey = null;
+        }
         return As;
     }, {});
 })();
@@ -32,8 +37,8 @@ Bibi.ARCHIVES = '__archives', Bibi.ARCHIVETMP = Bibi.ARCHIVES + '/.tmp', Bibi.DI
 
 Bibi.Dresses = (_ => {
     const Dresses = require('./' + Bibi.SRC + '/bibi/wardrobe/_dresses.js') || {};
-    Dresses['custom-made'] = _(Dresses['custom-made']).filter(D => !Dresses['ready-made'].includes(D));
     Dresses[ 'ready-made'] = _(Dresses[ 'ready-made']);
+    Dresses['custom-made'] = _(Dresses['custom-made']).filter(D => !Dresses['ready-made'].includes(D));
     return Dresses;
 })(Ds => Ds instanceof Array ? Ds.filter(D => typeof D == 'string' && /^[a-zA-Z0-9][a-zA-Z0-9_\-]*$/.test(D)) : []);
 
