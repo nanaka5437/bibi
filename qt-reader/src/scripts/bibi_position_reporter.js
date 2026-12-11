@@ -14,7 +14,7 @@
     window._bibiReportReadingPosition = function() {
         clearTimeout(timer);
         timer = setTimeout(function() {
-            console.log('epub-position:' + readingPosition());
+            console.log('%1:epub-position:' + readingPosition());
         }, 80);
     };
 

@@ -42,7 +42,10 @@ void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
 
     view->page()->runJavaScript(loadScript(":/scripts/bibi_ellipsis.js"));
     view->page()->runJavaScript(loadScript(":/scripts/bibi_reading_insets.js"));
-    view->page()->runJavaScript(loadScript(":/scripts/bibi_position_reporter.js"));
+    auto* epubPage = qobject_cast<EpubWebPage*>(view->page());
+    const QString token = epubPage ? epubPage->consoleToken() : QString{};
+
+    view->page()->runJavaScript(loadScript(":/scripts/bibi_position_reporter.js").arg(token));
 
     const int isRtl                    = m_isRtl ? 1 : 0;
     const int scrollToEnd              = scrollToEndForView(view) ? 1 : 0;
@@ -52,13 +55,14 @@ void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
     view->page()->runJavaScript(
         loadScript(":/scripts/bibi_page_ready.js")
             .arg(isRtl).arg(scrollToEnd)
-            .arg(alignImageOnlyInitialRight).arg(alignImageOnlyInitialLeft));
+            .arg(alignImageOnlyInitialRight).arg(alignImageOnlyInitialLeft)
+            .arg(token));
 
     const int sign = m_isRtl ? -1 : 1;
-    view->page()->runJavaScript(loadScript(":/scripts/bibi_wheel.js").arg(sign));
+    view->page()->runJavaScript(loadScript(":/scripts/bibi_wheel.js").arg(sign).arg(token));
 
     const int rtl = m_isRtl ? 1 : 0;
-    view->page()->runJavaScript(loadScript(":/scripts/bibi_keyboard.js").arg(rtl));
+    view->page()->runJavaScript(loadScript(":/scripts/bibi_keyboard.js").arg(rtl).arg(token));
 
     view->page()->runJavaScript(loadScript(":/scripts/bibi_drag.js"));
 
