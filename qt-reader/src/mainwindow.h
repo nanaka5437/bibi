@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QTimer>
 #include <QSet>
+#include <QUrl>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -47,6 +48,9 @@ private:
         bool scrollToEnd = false;
         bool alignImageOnlyInitialRight = false;
         bool alignImageOnlyInitialLeft = false;
+        quint64 bookGeneration = 0;
+        quint64 loadGeneration = 0;
+        QUrl expectedUrl;
     };
 
     struct BufferedView {
@@ -71,7 +75,7 @@ private:
     void trySwap();
     void performSwap();
 
-    void goToChapter(int index);
+    void goToChapter(int index, bool scrollToEnd = false);
     void goToHref(const QString& href);
     void loadBufferedChapter(BufferedView& buffer, int index, bool scrollToEnd, bool forNavigation,
                              bool alignImageOnlyInitialRight = false,
@@ -210,7 +214,9 @@ private:
     bool   m_isRtl           = false;
     double m_zoomFactor      = 1.0;
     double m_currentScrollPosition = 0.0;
-    bool m_scrollToEnd            = false;
+    quint64 m_bookGeneration      = 0;
+    quint64 m_loadGeneration      = 0;
+    quint64 m_swapGeneration      = 0;
     bool m_pixelSwapDetection     = true;
     PreloadMode m_preloadMode = PreloadMode::NextAndPrevious;
     QSet<QWebEngineView*> m_loadedViews;

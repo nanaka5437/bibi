@@ -175,8 +175,12 @@ void MainWindow::setupUi() {
             }
         }, Qt::QueuedConnection);
         connect(pg, &EpubWebPage::pageReady, this, [this, pg]() {
+            if (!m_reader->isOpen()) return;
             if (BufferedView* buffer = bufferForPage(pg)) {
                 if (buffer->chapter.chapterIndex < 0) return;
+                if (buffer->chapter.bookGeneration != m_bookGeneration) return;
+                if (pg->property("bibiBookGen").toULongLong() != m_bookGeneration ||
+                    pg->property("bibiLoadGen").toULongLong() != buffer->chapter.loadGeneration) return;
                 const QString loadedPath = pg->url().path().mid(1);
                 const QString expectedPath = m_reader->chapter(buffer->chapter.chapterIndex).href;
                 if (loadedPath != expectedPath) return;
