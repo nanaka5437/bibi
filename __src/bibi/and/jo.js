@@ -39,7 +39,7 @@ Jo.callBibi = (Love) => {
                 if(!Love.href) return null;
                 Anchor = Love;
                 Frame = Jo.create('iframe');
-                (BibiClass => BibiClass ? BibiClass.trim().replace(/\s+/, ' ').split(' ').forEach(CN => CN ? Frame.classList.add(CN) : false) : false)(Anchor.getAttribute('data-bibi-class'));
+                (BibiClass => BibiClass ? BibiClass.trim().split(/\s+/).forEach(CN => CN ? Frame.classList.add(CN) : false) : false)(Anchor.getAttribute('data-bibi-class'));
                 (BibiID    => BibiID    ? Frame.setAttribute('id',    BibiID   )                                                              : false)(Anchor.getAttribute('data-bibi-id'   ));
                 (BibiStyle => BibiStyle ? Frame.setAttribute('style', BibiStyle)                                                              : false)(Anchor.getAttribute('data-bibi-style'));
             }
@@ -48,24 +48,24 @@ Jo.callBibi = (Love) => {
             if(BibiReceive && (BibiReceive = BibiReceive.replace(/\s+/, ''))) ToReceive = BibiReceive.split(',');
             
         }
-    } catch(Err) { return null; } if(!Anchor || !Frame || !Receiver) return null;
+    } catch(Err) { return null; } if(!Anchor || !Frame || !Receiver) return null; if(!/^https?:$/i.test(Anchor.protocol) || !Anchor.origin || Anchor.origin === 'null') return null;
     const Bibi = Anchor.Bibi = Frame.Bibi = { Jo: Jo, Anchor: Anchor, Frame: Frame, Receiver: Receiver, Index: Jo.Bibis.length, Status: '' };
     Bibi.listen   = (EN, fun)        => !BibiEventRE.test(EN) ? false : Receiver.addEventListener(EN, Eve => fun.call(Receiver, Eve.detail), false);
     Bibi.dispatch = (EN, Det = Bibi) => !BibiEventRE.test(EN) ? false : Receiver.dispatchEvent(new CustomEvent(EN, { detail: Det }));
     Bibi.receive  = (EN)             => !BibiEventRE.test(EN) ? false : Frame.contentWindow.E.add(EN, Det => Bibi.dispatch(EN, Det));
-    Bibi.post     = (EN, V)          => !BibiEventRE.test(EN) ? false : Frame.contentWindow.postMessage(`{ "${ EN }" : "${ V }" }`, Anchor.origin);
+    Bibi.post     = (EN, V)          => (!BibiEventRE.test(EN) || !Frame.contentWindow) ? false : Frame.contentWindow.postMessage(JSON.stringify({ [EN]: V }), Anchor.origin);
     Bibi.listen('bibi:initialized', (Status) => Bibi.Status = Bibi.Initialized = Status); if(ToReceive.length) Bibi.listen('bibi:initialized', () => ToReceive.forEach(EN => Bibi.receive('' + EN.trim())));
     Bibi.listen('bibi:readied',     (Status) => Bibi.Status = Bibi.Readied     = Status);
     Bibi.listen('bibi:prepared',    (Status) => Bibi.Status = Bibi.Prepared    = Status);
     Bibi.listen('bibi:opened',      (Status) => Bibi.Status = Bibi.Opened      = Status);
     Bibi.listen('bibi:opened',      () => {
-        Bibi.move = (Distance)  => Bibi.post('bibi:commands:move', Distance);
-        Bibi.focus = (Target)   => Bibi.post('bibi:commands:focus', Target);
+        Bibi.move = (Distance)  => Bibi.post('bibi:commands:move-by', Distance);
+        Bibi.focus = (Target)   => Bibi.post('bibi:commands:focus-on', Target);
         Bibi.changeView = (RVM) => Bibi.post('bibi:commands:change-view', RVM);
         Bibi.togglePanel = ()   => Bibi.post('bibi:commands:toggle-panel', '');
     });
     Anchor.style.display = 'none';
-    if(!Jo.TrustworthyOrigins.includes(Anchor.origin)) Jo.TrustworthyOrigins.push(Anchor.origin); // It is NOT reflected to S['trustworthy-origins'].
+    if(Anchor.origin && Anchor.origin !== 'null' && !Jo.TrustworthyOrigins.includes(Anchor.origin)) Jo.TrustworthyOrigins.push(Anchor.origin); // It is NOT reflected to S['trustworthy-origins'].
     Anchor.href += (/#/.test(Anchor.href) ? '&' : '#') + (() => {
         const Fragments = new Jo.Fragments();
         Fragments.add('parent-bibi-index',  Bibi.Index);
@@ -104,6 +104,7 @@ Jo.callBibi = (Love) => {
 
 
 Jo.embed = () => {
+    if(!document.body) return;
     const BibisToBeLoaded = [], BibisLoaded = [];
     Array.prototype.forEach.call(document.body.querySelectorAll('*[data-bibi]'), Bed => {
         if(Bed.getAttribute('data-bibi-processed')) return;
@@ -130,7 +131,7 @@ document.addEventListener('DOMContentLoaded', Jo.embed), window.addEventListener
 
 window.addEventListener('message', Eve => {
     if(!Eve || !Jo.judge(Eve.data, Eve.origin)) return false; try {
-    Data = JSON.parse(Data);
+    const Data = JSON.parse(Eve.data);
     if(typeof Data != 'object' || !Data) return false;
     for(let EN in Data) Jo.dispatch(EN, Data[EN]);
     return true; } catch(Err) {} return false;
@@ -147,7 +148,7 @@ Jo.create = (TagName, Properties) => {
     return Ele;
 };
 
-Jo.encode = (Str) => encodeURIComponent(Str).replace('(', '_BibiKakkoOpen_').replace(')', '_BibiKakkoClose_');
+Jo.encode = (Str) => encodeURIComponent(Str).replace(/\(/g, '_BibiKakkoOpen_').replace(/\)/g, '_BibiKakkoClose_');
 
 Jo.Fragments = function() { // constructor
     this.FragmentKeys = [];

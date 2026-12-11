@@ -39,8 +39,7 @@ Bibi.x({
                 BookDataArchive.files[FileName].dir ||
                 /(^|\/)\./.test(FileName) ||
                 /\.(db|php|p[lm]|cgi|r[bu])(\/|$)/i.test(FileName) ||
-                /^mimetype$/i.test(FileName) ||
-                !BookDataArchive.files[FileName]._data.compressedContent
+                /^mimetype$/i.test(FileName)
             ) {
                 delete BookDataArchive.files[FileName];
                 continue;
@@ -48,7 +47,8 @@ Bibi.x({
             FilesToBeExtract.push(FileName);
         }
         if(!FilesToBeExtract.length) return reject(Bibi.ErrorMessages.DataInvalid);
-        let FolderName = '', FolderNameRE = undefined;
+        const escapeRegExp = (Str) => Str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        let FolderName = '';
         const PathsToBeChecked = [];
         if(B.Type != 'Zine') PathsToBeChecked.push(B.Container.Source.Path); // EPUB or unknown.
         if(B.Type != 'EPUB') PathsToBeChecked.push( B.ZineData.Source.Path); // Zine or unknown.
@@ -56,12 +56,12 @@ Bibi.x({
             PathsToBeChecked.forEach(PathToBeChecked => {
                 if(!PathToBeChecked) return;
                 if(FolderName) return;
-                const RE = new RegExp('^(.+?\\/)' +  PathToBeChecked.replace(/\//g, '\\/').replace(/\./g, '\\.') + '$');
+                const RE = new RegExp('^(.+?\\/)' + escapeRegExp(PathToBeChecked) + '$');
                 for(let l = FilesToBeExtract.length, i = 0; i < l; i++) {
                     const FileName = FilesToBeExtract[i];
-                    if(RE.test(FileName)) {
-                        FolderName = FileName.replace(RE, '$1');
-                        FolderNameRE = new RegExp('^' + FolderName.replace(/\//g, '\\/').replace(/\./g, '\\.'));
+                    const Match = FileName.match(RE);
+                    if(Match) {
+                        FolderName = Match[1];
                         break;
                     }
                 }
@@ -93,11 +93,14 @@ Bibi.x({
         };
         O.log(`Extracting Book Data...`, '<g:>');
         const Promises = [];
-        FilesToBeExtract.forEach(FileName => {
-            if(FolderNameRE) FileName = FileName.replace(FolderNameRE, '');
+        FilesToBeExtract.forEach(OrigFileName => {
+            const FileName = (FolderName && OrigFileName.startsWith(FolderName)) ? OrigFileName.slice(FolderName.length) : OrigFileName;
+            if(FileName === '__proto__' || FileName === 'constructor' || FileName === 'prototype') return;
+            const Entry = BookDataArchive.file(OrigFileName);
+            if(!Entry) return;
             const IsBin = O.isBin({ Path: FileName });
             Promises.push(
-                BookDataArchive.file(FolderName + FileName).async(IsBin ? 'blob' : 'string').then(FileContent => {
+                Entry.async(IsBin ? 'blob' : 'string').then(FileContent => {
                     B.Package.Manifest[FileName] = IsBin ?
                         { Path: FileName, DataType: 'Blob', Content: FileContent } :
                         { Path: FileName, DataType: 'Text', Content: FileContent.trim() };
@@ -123,7 +126,7 @@ Bibi.x({
             }
             O.log(`Extracted. (${ Total } File${ Total > 1 ? 's' : '' })`, '</g>');
             resolve();
-        });
+        }).catch(reject);
     });
 
 });

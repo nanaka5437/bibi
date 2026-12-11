@@ -18,7 +18,7 @@ Bibi.x({
 
     ga('create', this['tracking-id'], 'auto', { 'allowLinker': true });
     ga('require', 'linker'); 
-    ga('linker:autoLink', (Hosts => S['trustworthy-origins'].reduce((Hosts, Origin) => Hosts.push(Origin.replace(/^\w+:\/\//, '')), []))());
+    ga('linker:autoLink', S['trustworthy-origins'].map(Origin => Origin.replace(/^\w+:\/\//, '')));
 
     E.add('bibi:loaded-navigation', () => sML.forEach(I.Panel.BookInfo.Navigation.querySelectorAll('a'))(A => A.addEventListener('click', () => {
         ga('send', { hitType: 'event',
@@ -38,8 +38,13 @@ Bibi.x({
         });
     });
 
+    let ReadThroughSent = false;
     E.add('bibi:scrolled', () => {
-        if(R.Current.Percent != 100) return false;
+        if(ReadThroughSent || !R.Pages || !R.Pages.length || !I.PageObserver || !I.PageObserver.Current || !I.PageObserver.Current.List || !I.PageObserver.Current.List.length) return false;
+        const LastCurrentPage = I.PageObserver.Current.List[I.PageObserver.Current.List.length - 1];
+        const Percent = Math.floor((LastCurrentPage.Index + 1) / R.Pages.length * 100);
+        if(Percent < 100) return false;
+        ReadThroughSent = true;
         ga('send', { hitType: 'event',
             eventCategory: `Bibi: Read Through`,
             eventAction: B.Path,

@@ -23,6 +23,9 @@ Bibi.x({
     this.openYAML = () => O.file(B.ZineData.Source).then(() => jsyaml.safeLoad(B.ZineData.Source.Content));
 
     this.createPackageDocument = (YAML) => {
+        if(!YAML || typeof YAML != 'object' || !Array.isArray(YAML['spine'])) {
+            return Promise.reject(Bibi.ErrorMessages.DataInvalid);
+        }
         const NS = {
             OPF: 'http://www.idpf.org/2007/opf',
              DC: 'http://purl.org/dc/elements/1.1/'
@@ -58,7 +61,7 @@ Bibi.x({
         const Spine = Package.appendChild(document.createElementNS(NS.OPF, 'spine'));
         if(YAML['page-progression-direction']) Spine.setAttribute('page-progression-direction', YAML['page-progression-direction']);
         YAML['spine'].forEach((ItemRefData, i) => {
-            if(!ItemRefData) return;
+            if(typeof ItemRefData != 'string' || !ItemRefData.trim()) return;
             const ID = 'spine-item-' + (i + 1 + '').padStart(3, 0);
             const [Href, PageSpread] = ItemRefData.trim().replace(/\s+/, ' ').split(' ');
             const Item = Manifest.appendChild(document.createElementNS(NS.OPF, 'item'));
