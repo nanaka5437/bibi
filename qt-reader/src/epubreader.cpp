@@ -6,11 +6,75 @@
 #include <QFileInfo>
 #include <QUrl>
 #include <QRegularExpression>
+#include <QStringDecoder>
 #include <QSet>
 #include <QMutex>
 #include <QMutexLocker>
 #include <atomic>
 #include <functional>
+
+namespace {
+QString elementLocalName(const QDomElement& el) {
+    const QString ln = el.localName();
+    if (!ln.isEmpty()) return ln;
+    const QString tn = el.tagName();
+    const int colon = tn.indexOf(u':');
+    return colon >= 0 ? tn.mid(colon + 1) : tn;
+}
+
+QDomElement firstChildByLocalName(const QDomElement& parent, const QString& name) {
+    for (QDomElement el = parent.firstChildElement(); !el.isNull(); el = el.nextSiblingElement()) {
+        if (elementLocalName(el) == name) return el;
+    }
+    return {};
+}
+
+QList<QDomElement> descendantsByLocalName(const QDomNode& root, const QString& name) {
+    QList<QDomElement> out;
+    std::function<void(const QDomNode&)> walk = [&](const QDomNode& node) {
+        for (QDomNode c = node.firstChild(); !c.isNull(); c = c.nextSibling()) {
+            if (c.isElement()) {
+                QDomElement el = c.toElement();
+                if (elementLocalName(el) == name) out.append(el);
+                walk(el);
+            }
+        }
+    };
+    walk(root);
+    return out;
+}
+
+bool hasWhitespaceToken(const QString& value, const QString& token) {
+    for (const QString& part : value.split(QRegularExpression(QStringLiteral(R"(\s+)")), Qt::SkipEmptyParts)) {
+        if (part == token) return true;
+    }
+    return false;
+}
+
+QString decodeXmlOrHtml(const QByteArray& raw) {
+    if (raw.isEmpty()) return {};
+    if (auto enc = QStringConverter::encodingForData(raw)) {
+        QStringDecoder dec(*enc);
+        return dec.decode(raw);
+    }
+    // Check XML declaration encoding="..." in ASCII prefix
+    const QByteArray head = raw.left(256);
+    static const QRegularExpression encRe(
+        QStringLiteral(R"(encoding\s*=\s*["']([^"']+)["'])"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto m = encRe.match(QString::fromLatin1(head));
+    if (m.hasMatch()) {
+        QStringDecoder dec(m.captured(1).toLatin1());
+        if (dec.isValid()) return dec.decode(raw);
+    }
+    return QString::fromUtf8(raw);
+}
+
+bool isHtmlMediaType(const QString& mediaType) {
+    const QString mt = mediaType.trimmed().toLower();
+    return mt.isEmpty() || mt == QLatin1String("application/xhtml+xml") || mt == QLatin1String("text/html");
+}
+} // namespace
 
 struct EpubReader::ZipImpl {
     mz_zip_archive    archive{};
@@ -166,7 +230,7 @@ void EpubReader::prefetchChapter(int index) const {
         R"(\.(x?html?|opf|ncx)(\?.*)?$)",
         QRegularExpression::CaseInsensitiveOption);
 
-    auto it = resRe.globalMatch(QString::fromUtf8(html));
+    auto it = resRe.globalMatch(decodeXmlOrHtml(html));
     while (it.hasNext() && isOpen()) {
         QString src = QUrl::fromPercentEncoding(
             it.next().captured(1).toUtf8());
@@ -193,19 +257,19 @@ bool EpubReader::parseContainer() {
     }
 
     QDomDocument doc;
-    QString parseError;
-    if (!doc.setContent(data, &parseError)) {
-        m_lastError = QString("container.xml の解析に失敗: %1").arg(parseError);
+    const auto res = doc.setContent(data, QDomDocument::ParseOption::UseNamespaceProcessing);
+    if (!res) {
+        m_lastError = QString("container.xml の解析に失敗: %1").arg(res.errorMessage);
         return false;
     }
 
-    QDomNodeList rootfiles = doc.elementsByTagName("rootfile");
+    const QList<QDomElement> rootfiles = descendantsByLocalName(doc, QStringLiteral("rootfile"));
     if (rootfiles.isEmpty()) {
         m_lastError = "container.xml に rootfile 要素がありません";
         return false;
     }
 
-    QString opfPath = rootfiles.at(0).toElement().attribute("full-path");
+    QString opfPath = rootfiles.first().attribute("full-path");
     if (opfPath.isEmpty()) {
         m_lastError = "rootfile の full-path 属性がありません";
         return false;
@@ -225,22 +289,20 @@ bool EpubReader::parseOpf(const QString& opfPath) {
     }
 
     QDomDocument doc;
-    QString parseError;
-    if (!doc.setContent(data, &parseError)) {
-        m_lastError = QString("OPFの解析に失敗: %1").arg(parseError);
+    const auto res = doc.setContent(data, QDomDocument::ParseOption::UseNamespaceProcessing);
+    if (!res) {
+        m_lastError = QString("OPFの解析に失敗: %1").arg(res.errorMessage);
         return false;
     }
 
     QDomElement pkg = doc.documentElement();
 
     // ── Metadata ──────────────────────────────────────────────────────────
-    QDomElement meta = pkg.firstChildElement("metadata");
+    QDomElement meta = firstChildByLocalName(pkg, QStringLiteral("metadata"));
     if (!meta.isNull()) {
         auto getText = [&](const QString& tag) -> QString {
-            for (const QString& t : {tag, "dc:" + tag}) {
-                QDomNodeList nodes = meta.elementsByTagName(t);
-                if (!nodes.isEmpty()) return nodes.at(0).toElement().text().trimmed();
-            }
+            const QList<QDomElement> nodes = descendantsByLocalName(meta, tag);
+            if (!nodes.isEmpty()) return nodes.first().text().trimmed();
             return {};
         };
         m_metadata.title      = getText("title");
@@ -251,25 +313,24 @@ bool EpubReader::parseOpf(const QString& opfPath) {
     }
 
     // ── Manifest ──────────────────────────────────────────────────────────
-    QDomElement manifest = pkg.firstChildElement("manifest");
+    QDomElement manifest = firstChildByLocalName(pkg, QStringLiteral("manifest"));
     QString ncxId, navId;
     QMap<QString, QString> newMimeTypes;
 
-    QDomNodeList items = manifest.elementsByTagName("item");
-    for (int i = 0; i < items.size(); ++i) {
-        QDomElement item  = items.at(i).toElement();
-        QString id        = item.attribute("id");
-        QString href      = item.attribute("href");
-        QString mediaType = item.attribute("media-type");
-        QString properties= item.attribute("properties");
+    const QList<QDomElement> items = descendantsByLocalName(manifest, QStringLiteral("item"));
+    for (const QDomElement& item : items) {
+        QString id         = item.attribute("id");
+        QString href       = item.attribute("href");
+        QString mediaType  = item.attribute("media-type");
+        QString properties = item.attribute("properties");
 
         // Decode percent-encoding in href
         QString fullHref  = resolvePath(m_opfDir, QUrl::fromPercentEncoding(href.toUtf8()));
         m_idToHref[id]    = fullHref;
         newMimeTypes[fullHref] = mediaType;
 
-        if (mediaType == "application/x-dtbncx+xml") ncxId = id;
-        if (properties.contains("nav"))              navId = id;
+        if (mediaType == "application/x-dtbncx+xml")               ncxId = id;
+        if (hasWhitespaceToken(properties, QStringLiteral("nav"))) navId = id;
     }
     // Publish the completed map atomically so the IO thread never sees a partial build
     {
@@ -278,13 +339,12 @@ bool EpubReader::parseOpf(const QString& opfPath) {
     }
 
     // ── Spine ─────────────────────────────────────────────────────────────
-    QDomElement spine = pkg.firstChildElement("spine");
+    QDomElement spine = firstChildByLocalName(pkg, QStringLiteral("spine"));
     m_metadata.pageProgressionDirection =
         spine.attribute("page-progression-direction", "ltr");
 
-    QDomNodeList itemrefs = spine.elementsByTagName("itemref");
-    for (int i = 0; i < itemrefs.size(); ++i) {
-        QDomElement ref = itemrefs.at(i).toElement();
+    const QList<QDomElement> itemrefs = descendantsByLocalName(spine, QStringLiteral("itemref"));
+    for (const QDomElement& ref : itemrefs) {
         QString idref   = ref.attribute("idref");
         bool linear     = ref.attribute("linear", "yes") != "no";
 
@@ -301,7 +361,8 @@ bool EpubReader::parseOpf(const QString& opfPath) {
     // ── TOC ───────────────────────────────────────────────────────────────
     if (!navId.isEmpty() && m_idToHref.contains(navId)) {
         parseNavXhtml(m_idToHref[navId]);
-    } else if (!ncxId.isEmpty() && m_idToHref.contains(ncxId)) {
+    }
+    if (m_toc.isEmpty() && !ncxId.isEmpty() && m_idToHref.contains(ncxId)) {
         parseTocNcx(m_idToHref[ncxId]);
     }
 
@@ -317,13 +378,13 @@ bool EpubReader::parseTocNcx(const QString& ncxPath) {
     if (data.isEmpty()) return false;
 
     QDomDocument doc;
-    if (!doc.setContent(data)) return false;
+    if (!doc.setContent(data, QDomDocument::ParseOption::UseNamespaceProcessing)) return false;
 
     QString ncxDir = QFileInfo(ncxPath).path();
     if (ncxDir == ".") ncxDir = "";
 
     // Find navMap (may be inside <ncx> root or directly)
-    QDomNodeList maps = doc.elementsByTagName("navMap");
+    const QList<QDomElement> maps = descendantsByLocalName(doc, QStringLiteral("navMap"));
     if (maps.isEmpty()) return false;
 
     // Store ncxDir in a context-accessible way for parseNavPoints
@@ -338,14 +399,14 @@ bool EpubReader::parseTocNcx(const QString& ncxPath) {
             QDomNodeList children = parent.childNodes();
             for (int i = 0; i < children.size(); ++i) {
                 QDomElement el = children.at(i).toElement();
-                if (el.tagName() != "navPoint") continue;
+                if (elementLocalName(el) != QLatin1String("navPoint")) continue;
 
                 NavPoint np;
-                QDomElement label = el.firstChildElement("navLabel")
-                                      .firstChildElement("text");
+                QDomElement label = firstChildByLocalName(
+                    firstChildByLocalName(el, QStringLiteral("navLabel")), QStringLiteral("text"));
                 np.label = label.text().trimmed();
 
-                QDomElement content = el.firstChildElement("content");
+                QDomElement content = firstChildByLocalName(el, QStringLiteral("content"));
                 QString src = QUrl::fromPercentEncoding(
                     content.attribute("src").toUtf8());
                 // Resolve fragment-stripped path, then re-append fragment
@@ -362,7 +423,7 @@ bool EpubReader::parseTocNcx(const QString& ncxPath) {
     };
 
     NcxParser parser{this, ncxDir};
-    m_toc = parser.parse(maps.at(0).toElement());
+    m_toc = parser.parse(maps.first());
     return true;
 }
 
@@ -373,26 +434,26 @@ bool EpubReader::parseNavXhtml(const QString& navPath) {
     if (data.isEmpty()) return false;
 
     QDomDocument doc;
-    doc.setContent(data); // no namespace processing — simpler
+    if (!doc.setContent(data, QDomDocument::ParseOption::UseNamespaceProcessing))
+        return false;
 
     QString navDir = QFileInfo(navPath).path();
     if (navDir == ".") navDir = "";
 
-    QDomNodeList navs = doc.elementsByTagName("nav");
-    for (int i = 0; i < navs.size(); ++i) {
-        QDomElement nav = navs.at(i).toElement();
-        // Check epub:type attribute (with or without namespace prefix)
-        QString epubType = nav.attribute("epub:type");
+    const QList<QDomElement> navs = descendantsByLocalName(doc, QStringLiteral("nav"));
+    for (const QDomElement& nav : navs) {
+        QString epubType = nav.attributeNS(QStringLiteral("http://www.idpf.org/2007/ops"), QStringLiteral("type"));
+        if (epubType.isEmpty()) epubType = nav.attribute("epub:type");
         if (epubType.isEmpty()) epubType = nav.attribute("type");
-        if (epubType != "toc") continue;
+        if (!hasWhitespaceToken(epubType, QStringLiteral("toc"))) continue;
 
-        QDomElement ol = nav.firstChildElement("ol");
+        QDomElement ol = firstChildByLocalName(nav, QStringLiteral("ol"));
         if (!ol.isNull()) {
             m_toc = parseNavList(ol, navDir);
         }
         break;
     }
-    return true;
+    return !m_toc.isEmpty();
 }
 
 QList<NavPoint> EpubReader::parseNavList(const QDomElement& olEl,
@@ -402,11 +463,11 @@ QList<NavPoint> EpubReader::parseNavList(const QDomElement& olEl,
 
     for (int i = 0; i < lis.size(); ++i) {
         QDomElement li = lis.at(i).toElement();
-        if (li.tagName() != "li") continue;
+        if (elementLocalName(li) != QLatin1String("li")) continue;
 
         NavPoint np;
-        QDomElement a = li.firstChildElement("a");
-        if (a.isNull()) a = li.firstChildElement("span");
+        QDomElement a = firstChildByLocalName(li, QStringLiteral("a"));
+        if (a.isNull()) a = firstChildByLocalName(li, QStringLiteral("span"));
 
         np.label = a.text().trimmed();
         QString href = QUrl::fromPercentEncoding(a.attribute("href").toUtf8());
@@ -418,7 +479,7 @@ QList<NavPoint> EpubReader::parseNavList(const QDomElement& olEl,
             np.src = frag.isEmpty() ? resolved : resolved + "#" + frag;
         }
 
-        QDomElement subOl = li.firstChildElement("ol");
+        QDomElement subOl = firstChildByLocalName(li, QStringLiteral("ol"));
         if (!subOl.isNull()) {
             np.children = parseNavList(subOl, baseDir);
         }
@@ -554,15 +615,18 @@ QString replaceHtmlNamedEntities(const QString& html) {
         {"euro", 0x20AC}, {"cent", 0xA2},    {"pound", 0xA3},   {"iexcl", 0xA1},
         {"iquest", 0xBF},
     };
-    static const QRegularExpression entity(R"(&([A-Za-z][A-Za-z0-9]*);)");
+    static const QRegularExpression tokenRe(R"(<!\[CDATA\[.*?\]\]>|&([A-Za-z][A-Za-z0-9]*);)",
+                                            QRegularExpression::DotMatchesEverythingOption);
 
     QString out;
     out.reserve(html.size());
     qsizetype last = 0;
-    auto it = entity.globalMatch(html);
+    auto it = tokenRe.globalMatch(html);
     while (it.hasNext()) {
         const auto match = it.next();
-        const auto code = kEntities.constFind(match.captured(1));
+        const QString name = match.captured(1);
+        if (name.isEmpty()) continue; // CDATA section — leave untouched
+        const auto code = kEntities.constFind(name);
         if (code == kEntities.constEnd()) continue;
         out += QStringView(html).mid(last, match.capturedStart() - last);
         out += QStringLiteral("&#x%1;").arg(*code, 0, 16);
@@ -615,15 +679,17 @@ QList<EpubReader::SearchResult> EpubReader::search(const QString& query,
     const QString needle = normalizeSearchText(query);
     if (needle.isEmpty()) return results;
     QRegularExpression re(QRegularExpression::escape(needle),
-                          QRegularExpression::CaseInsensitiveOption);
+                          QRegularExpression::CaseInsensitiveOption |
+                          QRegularExpression::UseUnicodePropertiesOption);
 
     for (int i = 0; i < m_spine.size(); ++i) {
         if (cancel && cancel->load()) break;
         const EpubChapter& ch = m_spine[i];
+        if (!isHtmlMediaType(ch.mediaType)) continue;
         QByteArray raw = fileData(ch.href);
         if (raw.isEmpty()) continue;
 
-        const QString text = searchableText(QString::fromUtf8(raw));
+        const QString text = searchableText(decodeXmlOrHtml(raw));
         if (text.isEmpty()) continue;
         auto it = re.globalMatch(text);
         int occurrenceIndex = 0;
