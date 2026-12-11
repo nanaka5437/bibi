@@ -38,7 +38,7 @@ void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
     }
     setViewLoaded(view, true);
 
-    applyZoomToViews();
+    applyZoomToView(view);
 
     view->page()->runJavaScript(loadScript(":/scripts/bibi_ellipsis.js"));
     view->page()->runJavaScript(loadScript(":/scripts/bibi_reading_insets.js"));
@@ -293,16 +293,26 @@ void MainWindow::setViewLoaded(QWebEngineView* view, bool loaded) {
     updatePageBackgroundColor();
 }
 
-void MainWindow::applyZoomToViews() {
+void MainWindow::applyZoomToView(QWebEngineView* view) {
+    if (!view || !view->page()) return;
+    if (qAbs(view->zoomFactor() - 1.0) > 1e-6)
+        view->setZoomFactor(1.0);
     const QString js = loadScript(":/scripts/bibi_zoom.js").arg(m_zoomFactor);
+    view->page()->runJavaScript(js);
+}
 
-    if (m_viewA && qAbs(m_viewA->zoomFactor() - 1.0) > 1e-6) m_viewA->setZoomFactor(1.0);
-    if (m_viewB && qAbs(m_viewB->zoomFactor() - 1.0) > 1e-6) m_viewB->setZoomFactor(1.0);
-    if (m_viewC && qAbs(m_viewC->zoomFactor() - 1.0) > 1e-6) m_viewC->setZoomFactor(1.0);
-    auto apply = [&js](QWebEngineView* view) {
-        if (view && view->page()) view->page()->runJavaScript(js);
-    };
-    apply(m_activeView);
-    apply(m_nextBuffer.view);
-    apply(m_previousBuffer.view);
+void MainWindow::applyZoomToViews() {
+    applyZoomToView(m_activeView);
+    applyZoomToView(m_nextBuffer.view);
+    applyZoomToView(m_previousBuffer.view);
+}
+
+void MainWindow::showSidePanel(QWidget* tab) {
+    if (!m_sideTabs) return;
+    if (m_toggleSidePanelAct)
+        m_toggleSidePanelAct->setChecked(true);
+    else
+        m_sideTabs->setVisible(true);
+    if (tab)
+        m_sideTabs->setCurrentWidget(tab);
 }

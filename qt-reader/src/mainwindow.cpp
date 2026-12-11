@@ -13,6 +13,7 @@
 #include <QTimer>
 #include <QTreeWidget>
 #include <QFileInfo>
+#include <memory>
 #include <QStatusBar>
 
 // ── Constructor / Destructor ──────────────────────────────────────────────
@@ -124,11 +125,19 @@ void MainWindow::openEpub(const QString& path) {
     // Background workers read m_reader's spine/TOC; open() clears them, so both must be idle.
     cancelSearchAndWait();
     m_prefetchFuture.waitForFinished();
-    if (!m_reader->open(filePath)) {
+    auto nextReader = std::make_unique<EpubReader>(this);
+    if (!nextReader->open(filePath)) {
         QMessageBox::critical(this, tr("エラー"),
             tr("EPUBファイルを開けませんでした:\n%1\n\n原因: %2")
-            .arg(filePath, m_reader->lastError()));
+            .arg(filePath, nextReader->lastError()));
         return;
+    }
+    EpubReader* oldReader = m_reader;
+    m_reader = nextReader.release();
+    m_urlScheme->setReader(m_reader);
+    if (oldReader) {
+        oldReader->close();
+        oldReader->deleteLater();
     }
     m_recentFiles->addFile(filePath);
     if (!m_folderRootConfigured)

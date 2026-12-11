@@ -144,7 +144,9 @@ private:
     int preloadModeToIndex(PreloadMode mode) const;
     PreloadMode preloadModeFromIndex(int index) const;
     void applyCtrlWheelZoom(int delta);
+    void applyZoomToView(QWebEngineView* view);
     void applyZoomToViews();
+    void showSidePanel(QWidget* tab);
 
     int hrefToChapterIndex(const QString& hrefNoFrag) const;
 
@@ -170,6 +172,7 @@ private:
 
     QTreeWidget*     m_tocTree;
     QTabWidget*      m_sideTabs;
+    QAction*         m_toggleSidePanelAct = nullptr;
     QTreeWidget*     m_bookmarkTree;
     QTreeWidget*     m_searchResultTree = nullptr;
     QWidget*         m_folderTab = nullptr;
