@@ -952,7 +952,7 @@ L.loadPackage = () => O.openDocument(B.Package.Source).then(L.loadPackage.proces
         B.FullTitle = FullTitleFragments.join(' - ').replace(/&amp;?/gi, '&').replace(/&lt;?/gi, '<').replace(/&gt;?/gi, '>');
         O.Title.innerHTML = '';
         O.Title.appendChild(document.createTextNode(B.FullTitle + ' | ' + (S['website-name-in-title'] ? S['website-name-in-title'] : 'Published with Bibi')));
-        try { O.Info.querySelector('h1').innerHTML = document.title; } catch(_) {}
+        try { O.Info.querySelector('h1').textContent = document.title; } catch(_) {}
         B.WritingMode =                                                                                   /^(zho?|chi|kor?|ja|jpn)$/.test(B.Language) ? (B.PPD == 'rtl' ? 'tb-rl' : 'lr-tb')
             : /^(aze?|ara?|ui?g|urd?|kk|kaz|ka?s|ky|kir|kur?|sn?d|ta?t|pu?s|bal|pan?|fas?|per|ber|msa?|may|yid?|heb?|arc|syr|di?v)$/.test(B.Language) ?                             'rl-tb'
             :                                                                                                             /^(mo?n)$/.test(B.Language) ?                   'tb-lr'
@@ -991,7 +991,10 @@ L.createCover = () => {
         PCover.insertBefore(I.getBookIcon(), PCover.Info);
     }));
 };
-    L.createCover.optimizeString = (Str) => `<span>` + Str.replace(
+    L.createCover.escapeHTML = (Str) => String(Str == null ? '' : Str)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    L.createCover.optimizeString = (Str) => `<span>` + L.createCover.escapeHTML(Str).replace(
         /([ 　・／]+)/g, '</span><span>$1'
     ) + `</span>`;
 
@@ -1001,13 +1004,29 @@ L.loadNavigation = () => O.openDocument(B.Nav.Source).then(Doc => {
     PNav.innerHTML = '';
     const NavContent = document.createDocumentFragment();
     if(B.Nav.Type == 'Navigation Document') {
+        const sanitizeNavTree = (Root) => {
+            sML.forEach(Root.querySelectorAll('script,iframe,object,embed,form,style,link,meta,base'))(Bad => {
+                if(Bad.parentNode) Bad.parentNode.removeChild(Bad);
+            });
+            sML.forEach(Root.getElementsByTagName('*'))(Ele => {
+                Ele.removeAttribute('style');
+                for(let a = Ele.attributes.length - 1; a >= 0; a--) {
+                    const Attr = Ele.attributes[a];
+                    const Name = Attr.name.toLowerCase();
+                    const Val  = Attr.value.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+                    if(/^on/.test(Name) || ((Name == 'href' || Name == 'xlink:href' || Name == 'src' || Name == 'action' || Name == 'formaction') && /^(?:javascript|vbscript):|^data:\s*text\/html/i.test(Val))) {
+                        Ele.removeAttribute(Attr.name);
+                    }
+                }
+            });
+        };
         sML.forEach(Doc.querySelectorAll('nav'))(Nav => {
             switch(Nav.getAttribute('epub:type')) {
                 case 'toc':       Nav.classList.add('bibi-nav-toc'); break;
                 case 'landmarks': Nav.classList.add('bibi-nav-landmarks'); break;
                 case 'page-list': Nav.classList.add('bibi-nav-page-list'); break;
             }
-            sML.forEach(Nav.getElementsByTagName('*'))(Ele => Ele.removeAttribute('style'));
+            sanitizeNavTree(Nav);
             NavContent.appendChild(Nav);
         });
     } else {
@@ -1022,7 +1041,7 @@ L.loadNavigation = () => O.openDocument(B.Nav.Source).then(Doc => {
                 const Text = NavPoint.getElementsByTagName('text')[0];
                 if(!UL) UL = document.createElement('ul');
                 const LI = sML.create('li', { id: NavPoint.getAttribute('id') }); LI.setAttribute('playorder', NavPoint.getAttribute('playorder'));
-                const A  = sML.create('a', { href: Content.getAttribute('src'), innerHTML: Text.innerHTML.trim() });
+                const A  = sML.create('a', { href: Content.getAttribute('src'), textContent: Text.textContent.trim() });
                 UL.appendChild(LI).appendChild(A);
                 const ChildUL = makeNavULTree(NavPoint);
                 if(ChildUL) LI.appendChild(ChildUL);
@@ -1060,17 +1079,22 @@ L.coordinateLinkages = (BasePath, RootElement, InNav) => {
                 continue;
             }
         }
-        if(/^[a-zA-Z]+:/.test(HRefPathInSource)) {
-            if(HRefPathInSource.split('#')[0] == location.href.split('#')[0]) {
-                const HRefHashInSource = HRefPathInSource.split('#')[1];
+        if(/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(HRefPathInSource.trim())) {
+            const TrimmedHref = HRefPathInSource.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+            if(TrimmedHref.split('#')[0] == location.href.split('#')[0]) {
+                const HRefHashInSource = TrimmedHref.split('#')[1];
                 HRefPathInSource = (HRefHashInSource ? '#' + HRefHashInSource : R.Items[0].AnchorPath)
-            } else {
+            } else if(/^(?:https?|mailto):/i.test(TrimmedHref)) {
                 A.addEventListener('click', Eve => {
-                    Eve.preventDefault(); 
+                    Eve.preventDefault();
                     Eve.stopPropagation();
-                    window.open(A.href);
+                    window.open(A.href, '_blank', 'noopener,noreferrer');
                     return false;
                 });
+                continue;
+            } else {
+                A.removeAttribute(HRefAttribute);
+                A.addEventListener('click', Eve => { Eve.preventDefault(); Eve.stopPropagation(); return false; });
                 continue;
             }
         }
@@ -1212,7 +1236,7 @@ L.loadItem = (Item, Opt = {}) => {
                 `<html>`,
                     `<head>`,
                         `<meta charset="utf-8" />`,
-                        `<title>${ B.FullTitle } - #${ Item.Index + 1 }/${ R.Items.length }</title>`,
+                        `<title>${ L.createCover.escapeHTML(B.FullTitle) } - #${ Item.Index + 1 }/${ R.Items.length }</title>`,
                         (ItemSourceContent[0] ? ItemSourceContent[0] + '\n' : '') +
                     `</head>`,
                     `<body>`,
