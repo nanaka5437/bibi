@@ -177,7 +177,7 @@ void MainWindow::setupUi() {
         connect(pg, &EpubWebPage::pageReady, this, [this, pg]() {
             if (BufferedView* buffer = bufferForPage(pg)) {
                 if (buffer->chapter.chapterIndex < 0) return;
-                const QString loadedPath = pg->url().path().mid(1);
+                const QString loadedPath = pg->url().path(QUrl::FullyDecoded).mid(1);
                 const QString expectedPath = m_reader->chapter(buffer->chapter.chapterIndex).href;
                 if (loadedPath != expectedPath) return;
 
@@ -211,7 +211,7 @@ void MainWindow::setupUi() {
         });
         connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl& url) {
             if (view != m_activeView || url.scheme() != "epub") return;
-            QString path = url.path().mid(1);
+            QString path = url.path(QUrl::FullyDecoded).mid(1);
             int idx = hrefToChapterIndex(path);
             if (idx >= 0)
                 m_activeChapter = idx;

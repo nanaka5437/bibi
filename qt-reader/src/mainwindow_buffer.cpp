@@ -142,7 +142,7 @@ void MainWindow::loadBufferedChapter(BufferedView& buffer, int index, bool scrol
 
     EpubChapter ch = m_reader->chapter(index);
     setViewLoaded(buffer.view, false);
-    buffer.view->setUrl(QUrl("epub:///" + ch.href));
+    buffer.view->setUrl(makeEpubUrl(ch.href));
 }
 
 int MainWindow::nextReadingChapterIndex() const {

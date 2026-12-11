@@ -78,7 +78,8 @@ private:
     bool parseNavXhtml(const QString& navPath);
 
     QList<NavPoint> parseNavList(const class QDomElement& olEl,
-                                 const QString& baseDir) const;
+                                 const QString& baseDir,
+                                 const QString& selfPath = {}) const;
 
     static QString resolvePath(const QString& baseDir, const QString& rel);
 

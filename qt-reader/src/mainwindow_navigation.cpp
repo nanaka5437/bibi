@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "mainwindow_private.h"
 #include <QWebEngineView>
 #include <QUrl>
 #include <QTimer>
@@ -53,8 +54,7 @@ void MainWindow::goToHref(const QString& href) {
     m_currentChapter = idx;
     m_currentScrollPosition = 0.0;
     EpubChapter ch   = m_reader->chapter(idx);
-    QUrl url("epub:///" + ch.href);
-    if (!frag.isEmpty()) url.setFragment(frag);
+    const QUrl url = makeEpubUrl(ch.href, frag);
     invalidatePreloads();
     m_swapBuffer = &m_nextBuffer;
     m_swapFromChapter = -1;

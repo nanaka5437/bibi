@@ -298,7 +298,7 @@ void MainWindow::jumpToSearchResult(int resultIndex) {
 
     int activeChapter = -1;
     if (m_activePage) {
-        const QString activePath = m_activePage->url().path().mid(1);
+        const QString activePath = m_activePage->url().path(QUrl::FullyDecoded).mid(1);
         activeChapter = hrefToChapterIndex(activePath);
     }
     const bool targetIsDisplayed = chapterIndex == activeChapter;
