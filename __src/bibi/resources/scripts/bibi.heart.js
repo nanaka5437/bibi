@@ -179,7 +179,7 @@ Bibi.verifySettingValue = (SettingType, _P, _V, Fill) => Bibi.verifySettingValue
                 case 'orthogonal-edges'       :
                 case 'orthogonal-touch-moves' :
                 case 'orthogonal-wheelings'   : _V.length = 2; for(let i = 0; i < 2; i++) _V[i] = typeof _V[i] == 'string' ? _V[i] : ''; return _V;
-                case 'trustworthy-origins'    : return _V.reduce((_VN, _I) => typeof _I == 'string' && /^https?:\/\/[^\/]+$/.test(_I = _I.trim().replace(/\/$/, '')) && !_VN.includes(_I) ? _VN.push(_I) && _VN : false, []);
+                case 'trustworthy-origins'    : return _V.reduce((_VN, _I) => typeof _I == 'string' && /^https?:\/\/[^\/]+$/.test(_I = _I.trim().replace(/\/$/, '')) && !_VN.includes(_I) ? _VN.push(_I) && _VN : _VN, []);
             }
             return _V.filter(_I => typeof _I != 'function');
         }
@@ -475,8 +475,8 @@ Bibi.loadBook = (BookInfo) => Promise.resolve().then(() => {
                 let IIIS = R.StartOn.ItemIndexInSpine;
                      if(IIIS <  0                     ) IIIS = 0;
                 else if(IIIS >= B.Package.Spine.length) IIIS = B.Package.Spine.length - 1;
-                let Item = B.Package.Spine[R.StartOn.ItemIndexInSpine];
-                if(!Item.Spread) {
+                let Item = B.Package.Spine[IIIS];
+                if(!Item || !Item.Spread) {
                     R.StartOn = { ItemIndex: 0 };
                     Item = R.Items[0];
                 }
@@ -685,7 +685,7 @@ L.initializeBook = (BookInfo = {}) => new Promise((resolve, reject) => {
     const BookDataFormat =
         typeof BookInfo.Book     == 'string' ? 'URI' :
         typeof BookInfo.BookData == 'string' ? 'Base64' :
-        typeof BookInfo.BookData == 'object' && BookInfo.BookData.size && BookInfo.BookData.type ? (BookInfo.BookData.name ? 'File' : 'Blob') : '';
+        typeof BookInfo.BookData == 'object' && BookInfo.BookData && BookInfo.BookData.size ? (BookInfo.BookData.name ? 'File' : BookInfo.BookData.type ? 'Blob' : '') : '';
     if(!BookDataFormat) return reject_failedToOpenTheBook(Bibi.ErrorMessages.DataInvalid);
     B.Type = !S['book'] ? '' : S['zine'] ? 'Zine' : 'EPUB';
     if(B.Type != 'EPUB') B.ZineData = { Source: { Path: 'zine.yaml' } };
@@ -871,10 +871,18 @@ L.loadPackage = () => O.openDocument(B.Package.Source).then(L.loadPackage.proces
             Item.Source = Source;
             Item.AnchorPath = Source.Path;
             Item.FallbackChain = [];
-            if(S['prioritise-fallbacks']) while(Item.Source['fallback']) {
-                const FallbackItem = Manifest[SourcePaths[Item.Source['fallback']]];
-                if(FallbackItem) Item.FallbackChain.push(Item.Source = FallbackItem);
-                else delete Item.Source['fallback'];
+            if(S['prioritise-fallbacks']) {
+                const SeenFallbacks = new Set([Item.Source]);
+                while(Item.Source['fallback']) {
+                    const FallbackItem = Manifest[SourcePaths[Item.Source['fallback']]];
+                    if(FallbackItem && !SeenFallbacks.has(FallbackItem)) {
+                        SeenFallbacks.add(FallbackItem);
+                        Item.FallbackChain.push(Item.Source = FallbackItem);
+                    } else {
+                        delete Item.Source['fallback'];
+                        break;
+                    }
+                }
             }
             Item.Source.Of.push(Item);
             let Properties = ItemRef.getAttribute('properties');
@@ -897,7 +905,7 @@ L.loadPackage = () => O.openDocument(B.Package.Source).then(L.loadPackage.proces
                 let Spread = null;
                 if(Item['rendition:layout'] == 'pre-paginated' && Item['rendition:page-spread'] == SpreadAfter && Item.Index > 0) {
                     const PreviousItem = R.Items[Item.Index - 1];
-                    if(Item['rendition:layout'] == 'pre-paginated' && PreviousItem['rendition:page-spread'] == SpreadBefore) {
+                    if(PreviousItem['rendition:layout'] == 'pre-paginated' && PreviousItem['rendition:page-spread'] == SpreadBefore) {
                         PreviousItem.SpreadPair = Item;
                         Item.SpreadPair = PreviousItem;
                         Spread = Item.Spread = PreviousItem.Spread;
@@ -1309,8 +1317,9 @@ L.patchItemStyles = (Item) => new Promise(resolve => { // only for reflowable.
         }
         Item.StyleSheets.push(SSEle);
     });
+    const CSSWaitStart = Date.now();
     const checkCSSLoadingAndResolve = () => {
-        if(Item.contentDocument.styleSheets.length < Item.StyleSheets.length) return false;
+        if(Item.contentDocument.styleSheets.length < Item.StyleSheets.length && Date.now() - CSSWaitStart < 10000) return false;
         clearInterval(Item.CSSLoadingTimerID);
         delete Item.CSSLoadingTimerID;
         resolve();
@@ -1613,7 +1622,7 @@ R.renderReflowableItem = (Item) => {
             Item.HTML.classList.remove('bibi-columned');
             Item.HTML.classList.add('bibi-with-gutters');
             const ItemLength = (PageCL + PageGap) * HowManyPages - PageGap;
-            Item.HTML.style[C.L_SIZE_L] = ItemLength + 'px';
+            Item.HTML.style[C.L_SIZE_l] = ItemLength + 'px';
             const Points = [];//[0, 0];
             for(let i = 1; i < HowManyPages; i++) {
                 const Start = 0, End = PageCB, After = (PageCL + PageGap) * i, Before = After - PageGap;
@@ -1967,7 +1976,7 @@ R.focusOn = (Par) => new Promise((resolve, reject) => {
                 &&
             (S.SLA == 'vertical' && /-tb$/.test(B.WritingMode) || S.SLA == 'horizontal' && /^tb-/.test(B.WritingMode))
                 &&
-            ((_.P & /\./.test(_.P)) || _.Element || _.ElementSelector)
+            ((_.P && /\./.test(_.P)) || _.Element || _.ElementSelector)
         ) {
             _.Point = R.hatchPoint(_);
             return _;
@@ -1997,8 +2006,8 @@ R.focusOn = (Par) => new Promise((resolve, reject) => {
         if(typeof _.P == 'string' && _.P) Object.assign(_, R.getPDestination(_.P));
         if(_.Page) return _.Page;
         if(typeof _.PageIndex == 'number') return R.Pages[_.PageIndex];
-        if(typeof _.SIPP == 'number' && ((typeof _.PageIndexInSpread != 'number' && typeof _.PageProgressInSpread != 'number') || (typeof _.SpreadIndex != 'number' && !_.Spread))) _.SpreadIndex = Math.floor(_.SIPP), _.PageProgressInSpread = String(_.SIPP).replace(/^\d*\./, '0.') * 1;
-        if(typeof _.IIPP == 'number' && ((typeof _.PageIndexInItem   != 'number' && typeof _.PageProgressInItem   != 'number') || (typeof _.ItemIndex   != 'number' && !_.Item  ))) _.ItemIndex   = Math.floor(_.IIPP), _.PageProgressInItem   = String(_.IIPP).replace(/^\d*\./, '0.') * 1;
+        if(typeof _.SIPP == 'number' && ((typeof _.PageIndexInSpread != 'number' && typeof _.PageProgressInSpread != 'number') || (typeof _.SpreadIndex != 'number' && !_.Spread))) _.SpreadIndex = Math.floor(_.SIPP), _.PageProgressInSpread = _.SIPP - _.SpreadIndex;
+        if(typeof _.IIPP == 'number' && ((typeof _.PageIndexInItem   != 'number' && typeof _.PageProgressInItem   != 'number') || (typeof _.ItemIndex   != 'number' && !_.Item  ))) _.ItemIndex   = Math.floor(_.IIPP), _.PageProgressInItem   = _.IIPP - _.ItemIndex;
         if(_.Edge == 'head') return R.Pages[0];
         if(_.Edge == 'foot') return R.Pages[R.Pages.length - 1];
         try {
@@ -2443,7 +2452,7 @@ I.PageObserver = { create: () => {
                     else if(FC_B == PC_B        ) IntersectionStatus.Headed   = true;
                     else if(        PC_A == FC_A) IntersectionStatus.Footed   = true;
                     else if(        PC_A <  FC_A) IntersectionStatus.Passing  = true;
-                    if(R.Main['offset' + L] < Coord[C.L_SIZE_L]) IntersectionStatus.Oversized = true;
+                    if(R.Main['offset' + C.L_SIZE_L] < Coord[C.L_SIZE_L]) IntersectionStatus.Oversized = true;
                 }
             }
             return IntersectionStatus;
@@ -2536,9 +2545,14 @@ I.PageObserver = { create: () => {
                 }
                 if(Par.TagNames) Par.TagNames = !Array.isArray(Par.TagNames) ? null : Par.TagNames.map(TN => typeof TN != 'string' ? '' : TN.replace(/\s+/, '').toLowerCase()).filter(TN => TN ? true : false);
                 if(!Par.TagNames || !Par.TagNames.length) delete Par.TagNames;
-                __: for(let i = 0, l = PagedHTMLArea[C.A_BASE_B], lp = Math.round((PagedHTMLArea[C.A_BASE_A] - PagedHTMLArea[C.A_BASE_B]) / 9); l * LPM < PagedHTMLArea[C.A_BASE_A] * LPM; l += lp) {
-                    for(let j = 0, b = PagedHTMLArea[C.A_BASE_S], bp = Math.round((PagedHTMLArea[C.A_BASE_E] - PagedHTMLArea[C.A_BASE_S]) / 3); b * BPM < PagedHTMLArea[C.A_BASE_E] * BPM; b += bp) {
+                const lpRaw = Math.round((PagedHTMLArea[C.A_BASE_A] - PagedHTMLArea[C.A_BASE_B]) / 9);
+                const bpRaw = Math.round((PagedHTMLArea[C.A_BASE_E] - PagedHTMLArea[C.A_BASE_S]) / 3);
+                const lp = lpRaw || LPM;
+                const bp = bpRaw || BPM;
+                __: for(let i = 0, l = PagedHTMLArea[C.A_BASE_B]; l * LPM < PagedHTMLArea[C.A_BASE_A] * LPM; l += lp) {
+                    for(let j = 0, b = PagedHTMLArea[C.A_BASE_S]; b * BPM < PagedHTMLArea[C.A_BASE_E] * BPM; b += bp) {
                         const Ele = getFirstElement(l, b);
+                        if(!Ele) continue;
                         if(Par.TagNames) {
                             if(Par.TagNames.includes(Ele.tagName.toLowerCase())) Element = Ele;
                         } else if(Ele != Item.HTML && Ele != Item.Body) {
@@ -2953,7 +2967,7 @@ I.FlickObserver = { create: () => {
             if(!Dist) {
                 // Orthogonal (not for "move")
                 return new Promise(resolve => {
-                    FlickObserver.getOrthogonalTouchMoveFunction()();
+                    const fn = FlickObserver.getOrthogonalTouchMoveFunction(); if(typeof fn == 'function') fn();
                     resolve();
                 });
             } else if(S.RVM == 'paged' || S.RVM != (/^[lr]/.test(Dir) ? 'horizontal' : /^[tb]/.test(Dir) ? 'vertical' : '')) {
@@ -3296,7 +3310,7 @@ I.EdgeObserver = { create: () => {
             E.add('bibi:moved-pointer', Eve => {
                 if(I.isPointerStealth()) return false;
                 const BibiEvent = O.getBibiEvent(Eve);
-                if(I.Arrows.areAvailable(BibiEvent)) {
+                if(I.Arrows && I.Arrows.areAvailable(BibiEvent)) {
                     const Dir = I.Flipper.getDirection(BibiEvent.Division), Ortho = I.orthogonal('edges'), Dist = C.d2d(Dir, Ortho == 'move');
                     if(Dist && I.Flipper.isAbleToFlip(Dist)) {
                         EdgeObserver.Hovering = true;
@@ -3797,7 +3811,7 @@ I.FontSizeChanger = { create: () => {
         if(typeof Actions.before == 'function') Actions.before();
         FontSizeChanger.Step = Step;
         if(S['use-font-size-changer'] && S['keep-settings'] && O.Biscuits) {
-            O.Biscuits.memorize('Book', { FontSize: { Step: Step } });
+            O.Biscuits.memorize('Bibi', { FontSize: { Step: Step } });
         }
         setTimeout(() => {
             R.layOutBook({
@@ -4631,9 +4645,9 @@ I.Arrows = { create: () => { if(!S['use-arrows']) return I.Arrows = null;
     Arrows[ 1] = Arrows.Back.Pair    = I.Flipper.Forward.Arrow = Arrows.Forward;
     [Arrows.Back, Arrows.Forward].forEach(Arrow => {
         I.setFeedback(Arrow);
-        const FunctionsToBeCanceled = [Arrow.showHelp, Arrow.hideHelp, Arrow.BibiTapObserver.onTap, Arrow.BibiTapObserver.onDoubleTap];
-        if(!O.TouchOS) FunctionsToBeCanceled.push(Arrow.BibiHoverObserver.onHover, Arrow.BibiHoverObserver.onUnHover);
-        FunctionsToBeCanceled.forEach(f2BC => f2BC = () => {});
+        const Noop = () => {};
+        Arrow.showHelp = Arrow.hideHelp = Arrow.BibiTapObserver.onTap = Arrow.BibiTapObserver.onDoubleTap = Noop;
+        if(!O.TouchOS) Arrow.BibiHoverObserver.onHover = Arrow.BibiHoverObserver.onUnHover = Noop;
     });
     E.add('bibi:commands:move-by', Distance => { // indicate direction
         if(!L.Opened || typeof (Distance *= 1) != 'number' || !isFinite(Distance) || !(Distance = Math.round(Distance))) return false;
@@ -4755,7 +4769,7 @@ I.createButton = (Par = {}) => {
         if(Button.ButtonGroup && Button.ButtonGroup.Busy) return false;
         return (Button.UIState != 'disabled');
     };
-    if(typeof Button.action == 'function') E.add(Button, 'bibi:tapped', () => Button.isAvailable() ? Button.action.apply(Button, arguments) : null);
+    if(typeof Button.action == 'function') E.add(Button, 'bibi:tapped', (...Args) => Button.isAvailable() ? Button.action.apply(Button, Args) : null);
     Button.Busy = false;
     return Button;
 };
@@ -5932,7 +5946,7 @@ O.Cookies = {
 O.Biscuits = {
     Memories: {}, Labels: {},
     initialize: (Tag) => {
-        if(!localStorage) return O.Biscuits = null;
+        try { if(!window.localStorage) return O.Biscuits = null; } catch(_) { return O.Biscuits = null; }
         if(typeof Tag != 'string') {
             O.Biscuits.LabelBase = 'BibiBiscuits:' + P.Script.src.replace(new RegExp('^' + O.Origin.replace(/([\/\.])/g, '\\$1')), '');
             E.bind('bibi:initialized',      () => O.Biscuits.initialize('Bibi'));
@@ -5945,8 +5959,12 @@ O.Biscuits = {
             default: return null;
         }
         const Label = O.Biscuits.Labels[Tag] = O.Biscuits.LabelBase + (Tag == 'Book' ? '#' + B.ID : '');
-        const BiscuitsOfTheLabel = localStorage.getItem(Label);
-        O.Biscuits.Memories[Label] = BiscuitsOfTheLabel ? JSON.parse(BiscuitsOfTheLabel) : {};
+        try {
+            const BiscuitsOfTheLabel = localStorage.getItem(Label);
+            O.Biscuits.Memories[Label] = BiscuitsOfTheLabel ? JSON.parse(BiscuitsOfTheLabel) : {};
+        } catch(_) {
+            O.Biscuits.Memories[Label] = {};
+        }
         return O.Biscuits.Memories[Label];
     },
     remember: (Tag, Key) => {
@@ -5966,7 +5984,7 @@ O.Biscuits = {
                 delete O.Biscuits.Memories[Label][Key];
             }
         }
-        return localStorage.setItem(Label, JSON.stringify(O.Biscuits.Memories[Label]));
+        try { return localStorage.setItem(Label, JSON.stringify(O.Biscuits.Memories[Label])); } catch(_) { return false; }
     },
     forget: (Tag, Keys) => {
         if(!Tag) {
@@ -6093,7 +6111,7 @@ X.load = (Xtn) => new Promise((resolve, reject) => {
     if(!Xtn['src'] || typeof Xtn['src'] != 'string') return reject(`"path" of the Extension Seems to Be Invalid. ("${ Xtn['src'] }")`);
     const XO = new URL(Xtn['src']).origin;
     if(!S['trustworthy-origins'].includes(XO)) return reject(`The Origin Is Not Allowed. ("${ Xtn['src'] }")`);
-    Xtn.Script = document.head.appendChild(sML.create('script', { className: 'bibi-extension-script', src: Xtn['src'], Extension: Xtn, resolve: resolve, reject: function() { reject(); document.head.removeChild(this); } }));
+    Xtn.Script = document.head.appendChild(sML.create('script', { className: 'bibi-extension-script', src: Xtn['src'], Extension: Xtn, resolve: resolve, reject: function(Err) { reject(Err); if(this.parentNode) this.parentNode.removeChild(this); }, onerror: function() { this.reject(`Failed to load extension script. (\"${ Xtn['src'] }\")`); } }));
 });
 
 X.add = (XMeta) => {
