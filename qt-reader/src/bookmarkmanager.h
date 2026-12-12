@@ -11,7 +11,17 @@
 // 同じ本が別のキーにならないよう、パスを扱う入口ではすべてこれを通す。
 inline QString normalizedEpubPath(const QString& path) {
     if (path.isEmpty()) return {};
-    return QFileInfo(QDir::fromNativeSeparators(path)).absoluteFilePath();
+    const QFileInfo fi(QDir::fromNativeSeparators(path));
+    const QString canonical = fi.canonicalFilePath();
+    return canonical.isEmpty() ? fi.absoluteFilePath() : canonical;
+}
+
+inline bool sameEpubPath(const QString& a, const QString& b) {
+#ifdef Q_OS_WIN
+    return a.compare(b, Qt::CaseInsensitive) == 0;
+#else
+    return a == b;
+#endif
 }
 
 struct Bookmark {
@@ -60,8 +70,8 @@ private:
     // 呼び出し側でストレージロックを保持していること
     void loadBookmarks();
     void loadReadingPositions();
-    void saveBookmarks() const;
-    void saveReadingPositions() const;
+    bool saveBookmarks(QString* errorMessage = nullptr) const;
+    bool saveReadingPositions(QString* errorMessage = nullptr) const;
 
     QList<Bookmark> m_bookmarks;
     QList<ReadingPosition> m_readingPositions;

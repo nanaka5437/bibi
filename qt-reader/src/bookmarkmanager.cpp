@@ -64,13 +64,17 @@ class StorageLock {
 public:
     explicit StorageLock(const QString& path) : m_lock(path) {
         m_lock.setStaleLockTime(kStaleLockMs);
-        if (!m_lock.tryLock(kLockTimeoutMs))
-            qWarning() << "BookmarkManager: cannot acquire storage lock, continuing without it:"
+        m_locked = m_lock.tryLock(kLockTimeoutMs);
+        if (!m_locked)
+            qWarning() << "BookmarkManager: cannot acquire storage lock:"
                        << m_lock.error();
     }
 
+    bool isLocked() const { return m_locked; }
+
 private:
     QLockFile m_lock;
+    bool m_locked = false;
 };
 
 enum class ReadStatus { Missing, Unreadable, Corrupt, Ok };
@@ -88,13 +92,15 @@ ReadStatus readJsonArray(const QString& path, QJsonArray* out) {
     f.close();
     if (error.error != QJsonParseError::NoError || !doc.isArray()) {
         // Keep the broken file for manual recovery instead of silently overwriting it.
-        const QString backup = path + ".corrupt-" +
-            QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss");
-        if (QFile::rename(path, backup))
+        const QString suffix = QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss-zzz")
+            + "-" + QUuid::createUuid().toString(QUuid::Id128).left(8);
+        const QString backup = path + ".corrupt-" + suffix;
+        if (QFile::rename(path, backup)) {
             qWarning() << "BookmarkManager:" << path << "is corrupt; moved to" << backup;
-        else
-            qWarning() << "BookmarkManager:" << path << "is corrupt and could not be moved aside";
-        return ReadStatus::Corrupt;
+            return ReadStatus::Corrupt;
+        }
+        qWarning() << "BookmarkManager:" << path << "is corrupt and could not be moved aside; leaving untouched";
+        return ReadStatus::Unreadable;
     }
 
     *out = doc.array();
@@ -122,6 +128,7 @@ bool writeFileAtomically(const QString& path, const QByteArray& data, QString* e
 }
 
 BookmarkManager::BookmarkManager(QObject* parent) : QObject(parent) {
+    // Loading only reads the files, so it is safe even if another instance holds the lock.
     StorageLock lock(lockPath());
     loadBookmarks();
     loadReadingPositions();
@@ -147,6 +154,7 @@ QString BookmarkManager::lockPath() const {
 
 void BookmarkManager::addBookmark(const Bookmark& bm) {
     StorageLock lock(lockPath());
+    if (!lock.isLocked()) return;
     loadBookmarks();
 
     Bookmark normalized = bm;
@@ -161,12 +169,12 @@ bool BookmarkManager::removeBookmark(const QString& id) {
     if (id.isEmpty()) return false;
 
     StorageLock lock(lockPath());
+    if (!lock.isLocked()) return false;
     loadBookmarks();
     for (int i = 0; i < m_bookmarks.size(); ++i) {
         if (m_bookmarks[i].id == id) {
             m_bookmarks.removeAt(i);
-            saveBookmarks();
-            return true;
+            return saveBookmarks();
         }
     }
     return false;
@@ -179,12 +187,12 @@ bool BookmarkManager::renameBookmark(const QString& id, const QString& label) {
     if (trimmed.isEmpty()) return false;
 
     StorageLock lock(lockPath());
+    if (!lock.isLocked()) return false;
     loadBookmarks();
     for (Bookmark& bm : m_bookmarks) {
         if (bm.id == id) {
             bm.label = trimmed;
-            saveBookmarks();
-            return true;
+            return saveBookmarks();
         }
     }
     return false;
@@ -197,7 +205,7 @@ QList<Bookmark> BookmarkManager::bookmarksForEpub(const QString& path) {
 
     QList<Bookmark> result;
     for (const auto& bm : m_bookmarks) {
-        if (bm.epubPath == epubPath) result.append(bm);
+        if (sameEpubPath(bm.epubPath, epubPath)) result.append(bm);
     }
     return result;
 }
@@ -212,9 +220,10 @@ void BookmarkManager::saveReadingPosition(const ReadingPosition& pos) {
         normalized.updatedAt = QDateTime::currentDateTime();
 
     StorageLock lock(lockPath());
+    if (!lock.isLocked()) return;
     loadReadingPositions();
     for (ReadingPosition& existing : m_readingPositions) {
-        if (existing.epubPath == normalized.epubPath) {
+        if (sameEpubPath(existing.epubPath, normalized.epubPath)) {
             existing = normalized;
             saveReadingPositions();
             return;
@@ -231,7 +240,7 @@ bool BookmarkManager::readingPositionForEpub(const QString& path,
     StorageLock lock(lockPath());
     loadReadingPositions();
     for (const ReadingPosition& existing : m_readingPositions) {
-        if (existing.epubPath == epubPath) {
+        if (sameEpubPath(existing.epubPath, epubPath)) {
             if (pos) *pos = existing;
             return true;
         }
@@ -239,22 +248,30 @@ bool BookmarkManager::readingPositionForEpub(const QString& path,
     return false;
 }
 
-void BookmarkManager::saveBookmarks() const {
+bool BookmarkManager::saveBookmarks(QString* errorMessage) const {
     QJsonArray arr;
     for (const auto& bm : m_bookmarks)
         arr.append(bookmarkToJson(bm));
     QString error;
-    if (!writeFileAtomically(storagePath(), QJsonDocument(arr).toJson(), &error))
+    if (!writeFileAtomically(storagePath(), QJsonDocument(arr).toJson(), &error)) {
         qWarning() << "BookmarkManager: cannot write bookmarks file:" << error;
+        if (errorMessage) *errorMessage = error;
+        return false;
+    }
+    return true;
 }
 
-void BookmarkManager::saveReadingPositions() const {
+bool BookmarkManager::saveReadingPositions(QString* errorMessage) const {
     QJsonArray arr;
     for (const ReadingPosition& pos : m_readingPositions)
         arr.append(readingPositionToJson(pos));
     QString error;
-    if (!writeFileAtomically(readingPositionsPath(), QJsonDocument(arr).toJson(), &error))
+    if (!writeFileAtomically(readingPositionsPath(), QJsonDocument(arr).toJson(), &error)) {
         qWarning() << "BookmarkManager: cannot write reading-positions file:" << error;
+        if (errorMessage) *errorMessage = error;
+        return false;
+    }
+    return true;
 }
 
 void BookmarkManager::loadBookmarks() {
@@ -318,7 +335,7 @@ void BookmarkManager::loadReadingPositions() {
         // after normalization keep only the most recent position.
         bool merged = false;
         for (ReadingPosition& existing : loaded) {
-            if (existing.epubPath == pos.epubPath) {
+            if (sameEpubPath(existing.epubPath, pos.epubPath)) {
                 if (pos.updatedAt > existing.updatedAt)
                     existing = pos;
                 merged = true;
@@ -371,8 +388,12 @@ bool BookmarkManager::importBackup(const QString& filePath, QString* errorMessag
 
     QJsonParseError parseError;
     const QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &parseError);
-    if (parseError.error != QJsonParseError::NoError || !doc.isObject()) {
+    if (parseError.error != QJsonParseError::NoError) {
         if (errorMessage) *errorMessage = parseError.errorString();
+        return false;
+    }
+    if (!doc.isObject()) {
+        if (errorMessage) *errorMessage = tr("バックアップファイルの形式が不正です。");
         return false;
     }
 
@@ -384,6 +405,10 @@ bool BookmarkManager::importBackup(const QString& filePath, QString* errorMessag
     }
 
     StorageLock lock(lockPath());
+    if (!lock.isLocked()) {
+        if (errorMessage) *errorMessage = tr("ストレージロックの取得に失敗しました。");
+        return false;
+    }
     loadBookmarks();
     loadReadingPositions();
 
@@ -429,7 +454,9 @@ bool BookmarkManager::importBackup(const QString& filePath, QString* errorMessag
         }
     }
 
-    saveBookmarks();
-    saveReadingPositions();
+    if (!saveBookmarks(errorMessage))
+        return false;
+    if (!saveReadingPositions(errorMessage))
+        return false;
     return true;
 }
