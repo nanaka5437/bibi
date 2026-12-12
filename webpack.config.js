@@ -121,7 +121,7 @@ const Config = {
         { loader: 'postcss-loader', options: {
             config: {
                 ctx: {
-                    'postcss-cssnext': BrowsersList,//'autoprefixer': { grid: true },
+                    'postcss-cssnext': { browsers: BrowsersList },//'autoprefixer': { grid: true },
                     'cssnano': { zindex: false }
                 }
             },
@@ -155,7 +155,7 @@ const Config = {
         ].concat(getCommonLoadersForCSS({ url: true, import: true }))
     });
     Config.module.rules.push({
-        test: /\.(eot|svg|ttf|otf|wof|woff|woff2)$/,
+        test: /\.(eot|svg|ttf|otf|woff|woff2)$/,
         include: [
             resolvePath('node_modules/material-icons/iconfont/MaterialIcons-Regular')
         ],
@@ -169,6 +169,9 @@ const Config = {
     });
     Config.module.rules.push({
         test: /\.(gif|png|jpg|svg)$/,
+        exclude: [
+            resolvePath('node_modules/material-icons/iconfont')
+        ],
         use: [
             { loader: 'url-loader' }
         ]
