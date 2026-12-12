@@ -31,6 +31,7 @@
                 el.style.display = '';
                 el.style.willChange = '';
                 el.style.overflow = '';
+                delete el.dataset.bibiImageZoomOnly;
             }
             var node = el.parentElement;
             while (node && node !== body) {
@@ -42,6 +43,7 @@
                     node.style.height = '';
                     node.style.minWidth = '';
                     node.style.minHeight = '';
+                    delete node.dataset.bibiZoomContainer;
                 }
                 node = node.parentElement;
             }
@@ -175,14 +177,24 @@
                 body.style.width = Math.max(body.scrollWidth, scaledWidth) + 'px';
                 body.style.height = Math.max(body.scrollHeight, scaledHeight) + 'px';
             } else {
+                var siblingCount = imageLikeElements.filter(function(other) {
+                    return other.parentElement === immediateParent;
+                }).length;
                 immediateParent.dataset.bibiZoomContainer = '1';
                 immediateParent.style.overflow = 'visible';
                 immediateParent.style.maxWidth = 'none';
                 immediateParent.style.maxHeight = 'none';
-                immediateParent.style.width = scaledWidth + 'px';
-                immediateParent.style.height = scaledHeight + 'px';
-                immediateParent.style.minWidth = scaledWidth + 'px';
-                immediateParent.style.minHeight = scaledHeight + 'px';
+                if (siblingCount > 1) {
+                    immediateParent.style.width = 'max-content';
+                    immediateParent.style.height = 'auto';
+                    immediateParent.style.minWidth = '';
+                    immediateParent.style.minHeight = '';
+                } else {
+                    immediateParent.style.width = scaledWidth + 'px';
+                    immediateParent.style.height = scaledHeight + 'px';
+                    immediateParent.style.minWidth = scaledWidth + 'px';
+                    immediateParent.style.minHeight = scaledHeight + 'px';
+                }
             }
 
             var node = immediateParent ? immediateParent.parentElement : null;
@@ -226,21 +238,33 @@
         }
     }
     if (window._bibiApplyReadingInsets) window._bibiApplyReadingInsets();
+    function usesNegativeScrollLeft(el) {
+        if (el.scrollLeft < 0) return true;
+        var prev = el.scrollLeft;
+        el.scrollLeft = -1;
+        var neg = el.scrollLeft < 0;
+        el.scrollLeft = prev;
+        return neg;
+    }
     requestAnimationFrame(function() {
         if (!imageOnly) return;
         var el = document.scrollingElement || document.documentElement;
         if (el.scrollWidth <= el.clientWidth) return;
         var maxH = Math.max(0, el.scrollWidth - el.clientWidth);
-        if (window._bibiAlignImageOnlyInitialLeftEnabled && window._bibiAlignImageOnlyInitialLeft)
+        var neg = usesNegativeScrollLeft(el);
+        if (window._bibiAlignImageOnlyInitialLeftEnabled && window._bibiAlignImageOnlyInitialLeft) {
             window._bibiAlignImageOnlyInitialLeft();
-        else if (window._bibiAlignImageOnlyInitialRightEnabled && window._bibiAlignImageOnlyInitialRight)
+        } else if (window._bibiAlignImageOnlyInitialRightEnabled && window._bibiAlignImageOnlyInitialRight) {
             window._bibiAlignImageOnlyInitialRight();
-        else if (window._bibiAlignImageOnlyInitialLeftEnabled)
-            el.scrollLeft = -maxH;
-        else if (window._bibiAlignImageOnlyInitialRightEnabled)
-            el.scrollLeft = maxH;
-        else if (prevCanH)
-            el.scrollLeft = prevScrollRatio * maxH;
+        } else if (window._bibiAlignImageOnlyInitialLeftEnabled) {
+            el.scrollLeft = neg ? -maxH : 0;
+            window._bibiAlignImageOnlyInitialLeftEnabled = false;
+        } else if (window._bibiAlignImageOnlyInitialRightEnabled) {
+            el.scrollLeft = neg ? 0 : maxH;
+            window._bibiAlignImageOnlyInitialRightEnabled = false;
+        } else if (prevCanH) {
+            el.scrollLeft = neg ? -(prevScrollRatio * maxH) : (prevScrollRatio * maxH);
+        }
         if (window._bibiReportReadingPosition) window._bibiReportReadingPosition();
     });
 })();

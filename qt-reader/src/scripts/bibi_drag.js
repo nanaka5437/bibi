@@ -55,5 +55,5 @@
         el.style.userSelect = '';
     }
     document.addEventListener('mouseup',    endDrag, true);
-    document.addEventListener('mouseleave', endDrag, true);
+    document.addEventListener('mouseleave', endDrag, false);
 })();

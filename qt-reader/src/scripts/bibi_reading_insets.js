@@ -2,8 +2,6 @@
     window._bibiApplyReadingInsets = function() {
         var html = document.documentElement;
         var body = document.body || html;
-        var images = Array.from(document.images);
-
         function hasText(node) {
             return !!node && (node.innerText || '').trim().length > 0;
         }
@@ -15,13 +13,15 @@
         }
 
         function isImageOnlyPage() {
-            if (!images.length || hasText(body)) return false;
+            var imageLike = document.querySelector('img, svg, object, picture, svg image');
+            if (!imageLike || hasText(body)) return false;
             var meaningful = Array.from(body.children).filter(function(el) {
                 return !isIgnorableElement(el);
             });
             return meaningful.length > 0 && meaningful.every(function(el) {
-                if ((el.tagName || '').toUpperCase() === 'IMG') return true;
-                return el.querySelector && el.querySelector('img');
+                var tag = (el.tagName || '').toUpperCase();
+                if (tag === 'IMG' || tag === 'SVG' || tag === 'OBJECT' || tag === 'PICTURE') return true;
+                return !!(el.querySelector && el.querySelector('img, svg, object, picture, svg image'));
             });
         }
 

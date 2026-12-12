@@ -2,8 +2,6 @@
 (function() {
     if (window._bibiKeyInstalled) return;
     window._bibiKeyInstalled = true;
-    var STEP  = Math.round(window.innerWidth  * 0.5);
-    var VSTEP = Math.round(window.innerHeight * 0.5);
     var isRtl = !!%1;
     var SIGN  = isRtl ? -1 : 1;
     var _busy = false;
@@ -33,6 +31,21 @@
     function isZoomPanPage() {
         return !!document.querySelector('[data-bibi-image-zoom-only="1"]');
     }
+    function usesNegativeScrollLeft(el) {
+        if (el.scrollLeft < 0) return true;
+        var prev = el.scrollLeft;
+        el.scrollLeft = -1;
+        var neg = el.scrollLeft < 0;
+        el.scrollLeft = prev;
+        return neg;
+    }
+    function horizontalEdges(el, maxH) {
+        var neg = usesNegativeScrollLeft(el);
+        return {
+            atLeft:  neg ? (el.scrollLeft <= -maxH + 2) : (el.scrollLeft <= 2),
+            atRight: neg ? (el.scrollLeft >= -2)        : (el.scrollLeft >= maxH - 2)
+        };
+    }
 
     window.addEventListener('keydown', function(e) {
         var left  = e.key === 'ArrowLeft';
@@ -47,25 +60,27 @@
         e.stopPropagation();
         if (_busy) return;
 
-        var el   = document.documentElement;
+        var STEP  = Math.max(1, Math.round(window.innerWidth  * 0.5));
+        var VSTEP = Math.max(1, Math.round(window.innerHeight * 0.5));
+        var el   = document.scrollingElement || document.documentElement;
         var maxH = Math.max(0, el.scrollWidth  - el.clientWidth);
         var maxV = Math.max(0, el.scrollHeight - el.clientHeight);
         var canH = maxH > 2;
         var canV = maxV > 2;
+        var backward = up || pageUp || (space && e.shiftKey);
+        var forward  = down || pageDown || (space && !e.shiftKey);
 
         if ((canH || canV) && isZoomPanPage()) {
-            var absSl = Math.abs(el.scrollLeft);
-            var atLeft = isRtl ? absSl >= maxH - 2 : absSl <= 2;
-            var atRight = isRtl ? absSl <= 2 : absSl >= maxH - 2;
+            var edges = horizontalEdges(el, maxH);
             var atTop = el.scrollTop <= 2;
             var atBot = el.scrollTop >= maxV - 2;
             if (left) {
-                if (atLeft) navLeft(); else el.scrollLeft -= STEP;
+                if (edges.atLeft) navLeft(); else el.scrollLeft -= STEP;
             } else if (right) {
-                if (atRight) navRight(); else el.scrollLeft += STEP;
-            } else if (up || pageUp || (space && e.shiftKey)) {
+                if (edges.atRight) navRight(); else el.scrollLeft += STEP;
+            } else if (backward) {
                 if (atTop) navUp(); else el.scrollTop -= VSTEP;
-            } else if (down || pageDown || (space && !e.shiftKey)) {
+            } else if (forward) {
                 if (atBot) navDown(); else el.scrollTop += VSTEP;
             }
             if (window._bibiReportReadingPosition) window._bibiReportReadingPosition();
@@ -76,57 +91,49 @@
             var st = el.scrollTop;
             var atTop = st <= 2;
             var atBot = st >= maxV - 2;
-            var backward = up || pageUp || (space && e.shiftKey);
-            var forward = down || pageDown || (space && !e.shiftKey);
             if (left) {
                 navLeft();
             } else if (right) {
                 navRight();
             } else if (canV && backward) {
-                if (atTop) navLeft();
+                if (atTop) navUp();
                 else window.scrollBy(0, -VSTEP);
             } else if (canV && forward) {
-                if (atBot) navRight();
+                if (atBot) navDown();
                 else window.scrollBy(0, VSTEP);
             } else if (backward) {
-                navLeft();
+                navUp();
             } else if (forward) {
-                navRight();
+                navDown();
             }
             if (window._bibiReportReadingPosition) window._bibiReportReadingPosition();
             return;
         }
 
-        if (canH && canV) {
-            var dx = right || up ? STEP : left || down ? -STEP : 0;
-            if (dx) window.scrollBy(dx, 0);
-        } else if (canH) {
-            var goRight = right || up;
-            var goLeft  = left  || down;
-            var absSl   = Math.abs(el.scrollLeft);
-            var atLeft  = isRtl ? absSl >= maxH - 2 : absSl <= 2;
-            var atRight = isRtl ? absSl <= 2        : absSl >= maxH - 2;
-            if (goLeft)  { if (atLeft)  navLeft();  else window.scrollBy(-STEP, 0); }
-            else         { if (atRight) navRight(); else window.scrollBy( STEP, 0); }
-        } else if (canV) {
-            if (up || down) {
-                var st    = el.scrollTop;
-                var atTop = st <= 2;
-                var atBot = st >= maxV - 2;
-                if (up)  { if (atTop) navUp();   else window.scrollBy(0, -VSTEP); }
-                else     { if (atBot) navDown(); else window.scrollBy(0,  VSTEP); }
-            } else {
-                var st    = el.scrollTop;
-                var atTop = st <= 2;
-                var atBot = st >= maxV - 2;
-                if (right) { if (atTop) navUp();   else window.scrollBy(0, -VSTEP); }
-                else       { if (atBot) navDown(); else window.scrollBy(0,  VSTEP); }
+        if (canH) {
+            var edgesH = horizontalEdges(el, maxH);
+            var goLeft  = left  || (SIGN < 0 ? forward  : backward);
+            var goRight = right || (SIGN < 0 ? backward : forward);
+            if (goLeft) {
+                if (edgesH.atLeft) navLeft();
+                else window.scrollBy(-STEP, 0);
+            } else if (goRight) {
+                if (edgesH.atRight) navRight();
+                else window.scrollBy(STEP, 0);
             }
+        } else if (canV) {
+            var stV   = el.scrollTop;
+            var atTopV = stV <= 2;
+            var atBotV = stV >= maxV - 2;
+            var goBackV = backward || (SIGN < 0 ? right : left);
+            if (goBackV) { if (atTopV) navUp();   else window.scrollBy(0, -VSTEP); }
+            else         { if (atBotV) navDown(); else window.scrollBy(0,  VSTEP); }
         } else {
-            if (left)       navLeft();
-            else if (right) navRight();
-            else if (up)    navUp();
-            else            navDown();
+            if (left)          navLeft();
+            else if (right)    navRight();
+            else if (backward) navUp();
+            else               navDown();
         }
+        if (window._bibiReportReadingPosition) window._bibiReportReadingPosition();
     }, true);
 })();

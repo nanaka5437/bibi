@@ -2,13 +2,31 @@
     if (window._bibiEllipsisFixed) return;
     window._bibiEllipsisFixed = true;
 
+    var EXCLUDED = { SCRIPT: 1, STYLE: 1, TEXTAREA: 1, NOSCRIPT: 1, SVG: 1, TITLE: 1 };
+    function isExcluded(node) {
+        var cur = node.parentElement;
+        while (cur) {
+            if (EXCLUDED[(cur.tagName || '').toUpperCase()]) return true;
+            cur = cur.parentElement;
+        }
+        return false;
+    }
+    function isVerticalElement(el) {
+        if (!el) return false;
+        return (getComputedStyle(el).writingMode || '').indexOf('vertical') === 0;
+    }
+
     var body = document.body || document.documentElement;
     var walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT, null);
     var nodes = [];
     var n;
     while ((n = walker.nextNode())) {
         var t = n.textContent;
-        if (t.indexOf('…') >= 0 || t.indexOf('‥') >= 0) nodes.push(n);
+        if ((t.indexOf('…') >= 0 || t.indexOf('‥') >= 0) &&
+            !isExcluded(n) &&
+            isVerticalElement(n.parentElement)) {
+            nodes.push(n);
+        }
     }
 
     var re = /[‥…]/g;
