@@ -17,11 +17,11 @@
         setTimeout(function(){ _busy = false; }, 1000);
     }
     function navUp() {
-        _busy = true; console.log('%2:' + SIGN > 0 ? 'epub-nav:left' : 'epub-nav:right');
+        _busy = true; console.log('%2:' + (SIGN > 0 ? 'epub-nav:left' : 'epub-nav:right'));
         setTimeout(function(){ _busy = false; }, 1000);
     }
     function navDown() {
-        _busy = true; console.log('%2:' + SIGN > 0 ? 'epub-nav:right' : 'epub-nav:left');
+        _busy = true; console.log('%2:' + (SIGN > 0 ? 'epub-nav:right' : 'epub-nav:left'));
         setTimeout(function(){ _busy = false; }, 1000);
     }
     function isVerticalPage() {

@@ -32,10 +32,10 @@
             var dx = canH ? (e.deltaX || (!canV ? SIGN * e.deltaY : 0)) : 0;
             var dy = canV ? e.deltaY : 0;
             if (!_busy && dy < 0 && atTop) {
-                _busy = true; console.log('%2:' + SIGN > 0 ? 'epub-nav:left' : 'epub-nav:right');
+                _busy = true; console.log('%2:' + (SIGN > 0 ? 'epub-nav:left' : 'epub-nav:right'));
                 setTimeout(function(){ _busy=false; }, 1000);
             } else if (!_busy && dy > 0 && atBottom) {
-                _busy = true; console.log('%2:' + SIGN > 0 ? 'epub-nav:right' : 'epub-nav:left');
+                _busy = true; console.log('%2:' + (SIGN > 0 ? 'epub-nav:right' : 'epub-nav:left'));
                 setTimeout(function(){ _busy=false; }, 1000);
             } else if (!_busy && dx < 0 && atLeft) {
                 _busy = true; console.log('%2:' + 'epub-nav:left');
@@ -93,11 +93,11 @@
             var atBottom = st >= maxV - 2;
             if (!_busy && e.deltaY < 0 && atTop) {
                 _busy = true;
-                console.log('%2:' + SIGN > 0 ? 'epub-nav:left' : 'epub-nav:right');
+                console.log('%2:' + (SIGN > 0 ? 'epub-nav:left' : 'epub-nav:right'));
                 setTimeout(function(){ _busy=false; }, 1000);
             } else if (!_busy && e.deltaY > 0 && atBottom) {
                 _busy = true;
-                console.log('%2:' + SIGN > 0 ? 'epub-nav:right' : 'epub-nav:left');
+                console.log('%2:' + (SIGN > 0 ? 'epub-nav:right' : 'epub-nav:left'));
                 setTimeout(function(){ _busy=false; }, 1000);
             } else {
                 window.scrollBy(0, e.deltaY);
@@ -105,7 +105,7 @@
         } else {
             if (!_busy) {
                 _busy = true;
-                console.log('%2:' + SIGN * e.deltaY > 0 ? 'epub-nav:right' : 'epub-nav:left');
+                console.log('%2:' + (SIGN * e.deltaY > 0 ? 'epub-nav:right' : 'epub-nav:left'));
                 setTimeout(function(){ _busy=false; }, 1000);
             }
         }
