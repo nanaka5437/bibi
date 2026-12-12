@@ -1,5 +1,6 @@
 #pragma once
 #include <QWebEnginePage>
+#include <QRandomGenerator>
 
 // javaScriptConsoleMessage をオーバーライドして JS→C++ 通知を受け取る。
 // fetch() は EPUB の CSP に遮断される場合があるが、console.log は常に届く。
@@ -7,6 +8,21 @@ class EpubWebPage : public QWebEnginePage {
     Q_OBJECT
 public:
     using QWebEnginePage::QWebEnginePage;
+
+    const QString& consoleToken() const { return m_channelToken; }
+
+private:
+    static QString generateToken() {
+        quint32 words[4];
+        QRandomGenerator::system()->fillRange(words);
+        return QStringLiteral("%1%2%3%4")
+            .arg(words[0], 8, 16, QLatin1Char('0'))
+            .arg(words[1], 8, 16, QLatin1Char('0'))
+            .arg(words[2], 8, 16, QLatin1Char('0'))
+            .arg(words[3], 8, 16, QLatin1Char('0'));
+    }
+
+    QString m_channelToken = generateToken();
 
 signals:
     void navLeft();
@@ -56,14 +72,18 @@ protected:
                                   const QString& msg, int line,
                                   const QString& src) override
     {
-        if (msg == "epub-nav:left")   { emit navLeft();   return; }
-        if (msg == "epub-nav:right")  { emit navRight();  return; }
-        if (msg == "epub-page-ready") { emit pageReady(); return; }
-        if (msg.startsWith("epub-position:")) {
-            bool ok = false;
-            double pos = msg.mid(QStringLiteral("epub-position:").size()).toDouble(&ok);
-            if (ok) emit readingPositionChanged(pos);
-            return;
+        const QString prefix = m_channelToken + QLatin1Char(':');
+        if (msg.startsWith(prefix)) {
+            const QString payload = msg.mid(prefix.size());
+            if (payload == QLatin1String("epub-nav:left"))   { emit navLeft();   return; }
+            if (payload == QLatin1String("epub-nav:right"))  { emit navRight();  return; }
+            if (payload == QLatin1String("epub-page-ready")) { emit pageReady(); return; }
+            if (payload.startsWith(QLatin1String("epub-position:"))) {
+                bool ok = false;
+                double pos = payload.mid(QStringLiteral("epub-position:").size()).toDouble(&ok);
+                if (ok) emit readingPositionChanged(pos);
+                return;
+            }
         }
         QWebEnginePage::javaScriptConsoleMessage(level, msg, line, src);
     }

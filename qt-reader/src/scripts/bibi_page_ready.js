@@ -58,7 +58,7 @@
       }
       if (window._bibiReportReadingPosition) window._bibiReportReadingPosition();
       requestAnimationFrame(function(){
-        console.log('epub-page-ready');
+        console.log('%5:epub-page-ready');
       });
     });
   });
