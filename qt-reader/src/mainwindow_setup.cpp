@@ -5,6 +5,7 @@
 #include <QWebEngineView>
 #include <QWebEngineProfile>
 #include <QWebEngineSettings>
+#include <QWebEngineLoadingInfo>
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QTreeView>
@@ -210,8 +211,12 @@ void MainWindow::setupUi() {
                 this, [this, view](const QPoint& pos) {
                     showReaderContextMenu(view, pos);
                 });
-        connect(view, &QWebEngineView::loadFinished, this, [this, view](bool ok) {
-            handleLoadFinished(view, ok);
+        // loadingChanged, unlike loadFinished, says which URL the result belongs to.
+        connect(view->page(), &QWebEnginePage::loadingChanged, this,
+                [this, view](const QWebEngineLoadingInfo& info) {
+            if (info.status() == QWebEngineLoadingInfo::LoadStartedStatus) return;
+            handleLoadFinished(view, info.status() == QWebEngineLoadingInfo::LoadSucceededStatus,
+                               info.url());
         });
         connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl& url) {
             if (view != m_activeView || url.scheme() != "epub") return;

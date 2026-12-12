@@ -75,6 +75,8 @@ jobs:
 
   linux-appimage:
     name: Linux AppImage
+    # Kept on the oldest supported runner on purpose: an AppImage only runs on systems
+    # with a glibc at least as new as the one it was built against.
     runs-on: ubuntu-22.04
 
     steps:

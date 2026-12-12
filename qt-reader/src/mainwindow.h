@@ -70,7 +70,9 @@ private:
     void setupToolBar();
     void setupSearchBar();
 
-    void handleLoadFinished(QWebEngineView* view, bool ok);
+    // loadedUrl is the URL of the load that finished, which can differ from
+    // view->url() when a newer navigation has already replaced it.
+    void handleLoadFinished(QWebEngineView* view, bool ok, const QUrl& loadedUrl);
     void scheduleSwap();
     void trySwap();
     void performSwap();

@@ -22,7 +22,7 @@ env:
 jobs:
   unit-tests:
     name: Unit tests (Qt)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
@@ -60,7 +60,7 @@ jobs:
 
   js-tests:
     name: Unit tests (injected scripts)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: qt-reader/tests/js
@@ -84,7 +84,7 @@ jobs:
 
   build-linux:
     name: Build (Linux)
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
