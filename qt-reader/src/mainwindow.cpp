@@ -2,6 +2,7 @@
 #include "mainwindow_private.h"
 #include "epuburlscheme.h"
 #include <QWebEngineView>
+#include <QWebEngineProfile>
 #include <QEvent>
 #include <QResizeEvent>
 #include <QWheelEvent>
@@ -58,6 +59,7 @@ MainWindow::~MainWindow() {
     // QWebEngineProfile before the pages that use it. Qt requires every page
     // to be gone before its profile, so tear down views, then pages, here;
     // the profile is deleted afterwards with the remaining children.
+    QWebEngineProfile* profile = m_pageA ? m_pageA->profile() : nullptr;
     for (QWebEngineView** view : {&m_viewA, &m_viewB, &m_viewC}) {
         delete *view;
         *view = nullptr;
@@ -71,6 +73,14 @@ MainWindow::~MainWindow() {
     m_nextBuffer = {};
     m_previousBuffer = {};
     m_swapBuffer = nullptr;
+
+    // m_reader is a child created before the profile, so it is destroyed first;
+    // detach the scheme handler so no late request can reach a deleted reader.
+    if (m_urlScheme) {
+        m_urlScheme->setReader(nullptr);
+        if (profile)
+            profile->removeUrlSchemeHandler(m_urlScheme);
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event) {

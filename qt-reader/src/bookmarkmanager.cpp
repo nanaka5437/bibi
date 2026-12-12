@@ -60,13 +60,15 @@ ReadingPosition readingPositionFromJson(const QJsonObject& obj) {
 }
 
 // Serialises access to the storage files across processes. Unlocks on destruction.
+// Saves go ahead without the lock (the write itself is atomic) so a stuck lock never
+// drops the reading position silently; importBackup() alone refuses, as it reports errors.
 class StorageLock {
 public:
     explicit StorageLock(const QString& path) : m_lock(path) {
         m_lock.setStaleLockTime(kStaleLockMs);
         m_locked = m_lock.tryLock(kLockTimeoutMs);
         if (!m_locked)
-            qWarning() << "BookmarkManager: cannot acquire storage lock:"
+            qWarning() << "BookmarkManager: cannot acquire storage lock, continuing without it:"
                        << m_lock.error();
     }
 
@@ -154,7 +156,6 @@ QString BookmarkManager::lockPath() const {
 
 void BookmarkManager::addBookmark(const Bookmark& bm) {
     StorageLock lock(lockPath());
-    if (!lock.isLocked()) return;
     loadBookmarks();
 
     Bookmark normalized = bm;
@@ -169,7 +170,6 @@ bool BookmarkManager::removeBookmark(const QString& id) {
     if (id.isEmpty()) return false;
 
     StorageLock lock(lockPath());
-    if (!lock.isLocked()) return false;
     loadBookmarks();
     for (int i = 0; i < m_bookmarks.size(); ++i) {
         if (m_bookmarks[i].id == id) {
@@ -187,7 +187,6 @@ bool BookmarkManager::renameBookmark(const QString& id, const QString& label) {
     if (trimmed.isEmpty()) return false;
 
     StorageLock lock(lockPath());
-    if (!lock.isLocked()) return false;
     loadBookmarks();
     for (Bookmark& bm : m_bookmarks) {
         if (bm.id == id) {
@@ -220,7 +219,6 @@ void BookmarkManager::saveReadingPosition(const ReadingPosition& pos) {
         normalized.updatedAt = QDateTime::currentDateTime();
 
     StorageLock lock(lockPath());
-    if (!lock.isLocked()) return;
     loadReadingPositions();
     for (ReadingPosition& existing : m_readingPositions) {
         if (sameEpubPath(existing.epubPath, normalized.epubPath)) {
