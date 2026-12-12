@@ -5,6 +5,7 @@
 #include <QList>
 #include <QMap>
 #include <QHash>
+#include <QSet>
 #include <QMutex>
 #include <list>
 #include <atomic>
@@ -71,7 +72,22 @@ public:
     // scripts/bibi_search_highlight.js が DOM から同じ規則で同じ文字列を組み立てる。
     static QString searchableText(const QString& html);
 
+    // ZIP 爆弾対策。1エントリの展開後サイズの上限と、展開後に極端に膨らむエントリの判定。
+    // 画像や動画はほとんど圧縮が効かないので、圧縮率の判定で正常な本が止まることはまずない。
+    static constexpr quint64 kMaxEntrySize        = 256ULL * 1024 * 1024;
+    static constexpr quint64 kRatioCheckMinSize   = 32ULL * 1024 * 1024;
+    static constexpr quint64 kMaxCompressionRatio = 100;
+    // 展開後 uncompressed バイト・ZIP 上の格納 compressed バイトのエントリを拒否する理由（問題なければ空）
+    static QString entrySizeRejection(quint64 uncompressed, quint64 compressed);
+
+signals:
+    // fileData() が上限を超えたエントリを拒否した。同じパスは本を開き直すまで1回だけ。
+    // 先読みのワーカースレッドからも発行される。
+    void entryRejected(const QString& epubPath, const QString& reason);
+
 private:
+    void reportRejection(const QString& epubPath, const QString& reason) const;
+
     bool parseContainer();
     bool parseOpf(const QString& opfPath);
     bool parseTocNcx(const QString& ncxPath);
@@ -98,6 +114,7 @@ private:
     mutable QHash<QString, LruList::iterator>  m_lruIndex;  // key → リスト位置
     mutable QMutex                             m_cacheLock;
     mutable qint64                             m_cacheBytes = 0;
+    mutable QSet<QString>                      m_rejectedEntries; // m_cacheLock で保護
     mutable QMutex                             m_mimeLock;  // protects m_mimeTypes (IO thread)
     static constexpr qint64                    kCacheLimit  = 100LL * 1024 * 1024;
 

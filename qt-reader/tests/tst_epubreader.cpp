@@ -40,7 +40,8 @@ QByteArray makeArchive(const QList<QPair<QString, QByteArray>>& files) {
 }
 
 // Builds a minimal EPUB 3: OEBPS/content.opf, a nav document and the given chapters.
-QByteArray makeEpub(const QList<QPair<QString, QString>>& chapters) {
+QByteArray makeEpub(const QList<QPair<QString, QString>>& chapters,
+                    const QList<QPair<QString, QByteArray>>& extraFiles = {}) {
     QString manifest = "<item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>";
     QString spine;
     QString toc;
@@ -65,6 +66,7 @@ QByteArray makeEpub(const QList<QPair<QString, QString>>& chapters) {
     };
     for (int i = 0; i < chapters.size(); ++i)
         files.append({QString("OEBPS/c%1.xhtml").arg(i + 1), chapter(chapters[i].second).toUtf8()});
+    files.append(extraFiles);
 
     return makeArchive(files);
 }
@@ -77,11 +79,12 @@ class TestEpubReader : public QObject {
 private:
     QTemporaryDir m_dir;
 
-    QString writeEpub(const QString& name, const QList<QPair<QString, QString>>& chapters) {
+    QString writeEpub(const QString& name, const QList<QPair<QString, QString>>& chapters,
+                      const QList<QPair<QString, QByteArray>>& extraFiles = {}) {
         const QString path = m_dir.filePath(name);
         QFile f(path);
         if (!f.open(QIODevice::WriteOnly)) return {};
-        f.write(makeEpub(chapters));
+        f.write(makeEpub(chapters, extraFiles));
         return path;
     }
 
@@ -209,6 +212,46 @@ private slots:
         QVERIFY(!reader.fileData("OEBPS/c1.xhtml").isEmpty());
         QVERIFY(reader.fileData("OEBPS/../META-INF/container.xml").isEmpty());
         QVERIFY(reader.fileData("../OEBPS/c1.xhtml").isEmpty());
+    }
+
+    void entrySizeRejection_data() {
+        QTest::addColumn<quint64>("uncompressed");
+        QTest::addColumn<quint64>("compressed");
+        QTest::addColumn<bool>("rejected");
+        constexpr quint64 MB = 1024 * 1024;
+        QTest::newRow("video near the size limit") << 250 * MB << 240 * MB << false;
+        QTest::newRow("over the size limit")       << 257 * MB << 257 * MB << true;
+        QTest::newRow("small but very compressible") << 10 * MB << 10 * 1024ULL << false;
+        QTest::newRow("large, moderately compressed") << 40 * MB << 1 * MB << false;
+        QTest::newRow("large, swells over 100x")   << 40 * MB << 100 * 1024ULL << true;
+        QTest::newRow("empty entry")               << 0ULL << 0ULL << false;
+    }
+
+    void entrySizeRejection() {
+        QFETCH(quint64, uncompressed);
+        QFETCH(quint64, compressed);
+        QFETCH(bool, rejected);
+        QCOMPARE(!EpubReader::entrySizeRejection(uncompressed, compressed).isEmpty(), rejected);
+    }
+
+    // 40 MB of zeros deflates to a few dozen KB: refused and reported once.
+    // 8 MB of zeros is just as compressible but too small to be a threat.
+    void refusesEntriesThatSwellAndReportsOnce() {
+        const QString path = writeEpub("bomb.epub", {{"一", "<p>a</p>"}},
+            {{"OEBPS/bomb.bin", QByteArray(40 * 1024 * 1024, '\0')},
+             {"OEBPS/small.bin", QByteArray(8 * 1024 * 1024, '\0')}});
+        EpubReader reader;
+        QVERIFY(reader.open(path));
+        QSignalSpy spy(&reader, &EpubReader::entryRejected);
+
+        QVERIFY(reader.fileData("OEBPS/bomb.bin").isNull());
+        QVERIFY(reader.fileData("OEBPS/bomb.bin").isNull());
+        QCOMPARE(spy.size(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("OEBPS/bomb.bin"));
+        QVERIFY(!spy.at(0).at(1).toString().isEmpty());
+
+        QCOMPARE(reader.fileData("OEBPS/small.bin").size(), 8 * 1024 * 1024);
+        QCOMPARE(spy.size(), 1);
     }
 
     void searchReportsOffsetsIntoSearchableText() {
