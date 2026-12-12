@@ -14,10 +14,14 @@ Bibi.x({
 
     O.loadZippedBookData = (BookData) => new Promise(resolve => {
         if(S['autostart']) return resolve(BookData);
-        I.Veil.Cover.Info.innerHTML = [
-            `<strong>${ O.Touch ? 'Tap' : 'Click' } to Open</strong>`,
-            `<small>${ B.Path.replace(/.*?([^\/]+)$/, '$1') }</small>`
-        ].join(' ');
+        I.Veil.Cover.Info.textContent = '';
+        const Strong = document.createElement('strong');
+        Strong.textContent = `${ O.Touch ? 'Tap' : 'Click' } to Open`;
+        const Small = document.createElement('small');
+        Small.textContent = B.Path.replace(/.*?([^\/]+)$/, '$1');
+        I.Veil.Cover.Info.appendChild(Strong);
+        I.Veil.Cover.Info.appendChild(document.createTextNode(' '));
+        I.Veil.Cover.Info.appendChild(Small);
         I.Veil.Cover.classList.add('without-cover-image', 'waiting-for-unzipping');
         I.Veil.Cover.appendChild(I.getBookIcon());
         L.wait().then(() => resolve(BookData));
