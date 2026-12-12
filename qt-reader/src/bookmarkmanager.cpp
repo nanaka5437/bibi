@@ -128,11 +128,8 @@ bool writeFileAtomically(const QString& path, const QByteArray& data, QString* e
 }
 
 BookmarkManager::BookmarkManager(QObject* parent) : QObject(parent) {
+    // Loading only reads the files, so it is safe even if another instance holds the lock.
     StorageLock lock(lockPath());
-    if (!lock.isLocked()) {
-        if (errorMessage) *errorMessage = tr("ストレージロックの取得に失敗しました。");
-        return false;
-    }
     loadBookmarks();
     loadReadingPositions();
 }
@@ -408,6 +405,10 @@ bool BookmarkManager::importBackup(const QString& filePath, QString* errorMessag
     }
 
     StorageLock lock(lockPath());
+    if (!lock.isLocked()) {
+        if (errorMessage) *errorMessage = tr("ストレージロックの取得に失敗しました。");
+        return false;
+    }
     loadBookmarks();
     loadReadingPositions();
 
