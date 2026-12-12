@@ -34,9 +34,16 @@ bool EpubReader::open(const QString& filePath) {
     // QFile handles Unicode/Japanese paths on all platforms correctly.
     // We load the entire EPUB into memory so miniz can access it without
     // needing a file handle (which would require a locale-encoded path).
+    constexpr qint64 kMaxEpubFileSize = 512LL * 1024 * 1024; // 512 MB
+
     QFile f(filePath);
     if (!f.open(QIODevice::ReadOnly)) {
         m_lastError = QString("ファイルを開けません: %1").arg(f.errorString());
+        return false;
+    }
+    if (f.size() > kMaxEpubFileSize) {
+        m_lastError = QString("ファイルサイズが大きすぎます（上限: 512 MB）");
+        f.close();
         return false;
     }
     m_zip->epubData = f.readAll();
@@ -118,12 +125,43 @@ QByteArray EpubReader::fileData(const QString& epubPath) const {
     {
         QMutexLocker zipLk(&m_zip->mutex);
         if (!m_zip->isOpen) return {};
-        size_t size = 0;
-        void* data = mz_zip_reader_extract_file_to_heap(
-            &m_zip->archive, epubPath.toUtf8().constData(), &size, 0);
-        if (!data) return {};
-        result = QByteArray(static_cast<const char*>(data), static_cast<int>(size));
-        mz_free(data);
+        constexpr size_t kMaxEntryUncompSize = 64ULL * 1024 * 1024; // 64 MB
+        const QByteArray utf8Path = epubPath.toUtf8();
+        const int fileIdx = mz_zip_reader_locate_file(&m_zip->archive, utf8Path.constData(), nullptr, 0);
+        if (fileIdx < 0) return {};
+
+        mz_zip_archive_file_stat stat{};
+        if (!mz_zip_reader_file_stat(&m_zip->archive, static_cast<mz_uint>(fileIdx), &stat))
+            return {};
+        if (stat.m_is_directory || stat.m_uncomp_size > kMaxEntryUncompSize)
+            return {};
+
+        struct ExtractCtx {
+            QByteArray buffer;
+            size_t maxBytes;
+            bool overflow = false;
+        };
+        ExtractCtx ctx;
+        ctx.maxBytes = kMaxEntryUncompSize;
+        ctx.buffer = QByteArray("", 0);
+        if (stat.m_uncomp_size > 0)
+            ctx.buffer.reserve(static_cast<qsizetype>(stat.m_uncomp_size));
+
+        auto writeCb = [](void* opaque, mz_uint64 /*file_ofs*/, const void* pBuf, size_t n) -> size_t {
+            auto* c = static_cast<ExtractCtx*>(opaque);
+            if (n > c->maxBytes - static_cast<size_t>(c->buffer.size())) {
+                c->overflow = true;
+                return 0;
+            }
+            c->buffer.append(static_cast<const char*>(pBuf), static_cast<qsizetype>(n));
+            return n;
+        };
+
+        if (!mz_zip_reader_extract_to_callback(
+                &m_zip->archive, static_cast<mz_uint>(fileIdx), writeCb, &ctx, 0) || ctx.overflow) {
+            return {};
+        }
+        result = std::move(ctx.buffer);
     }
 
     // ③ キャッシュへ書き込み（上限超過時は末尾の最古エントリから追い出す）
