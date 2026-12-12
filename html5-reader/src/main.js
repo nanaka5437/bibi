@@ -4,14 +4,38 @@ import { findBodyMatches } from './body-search.js';
 import './style.css';
 
 const $ = (id) => document.getElementById(id);
-let book, rendition, bookKey, current, generation = 0, searchGeneration = 0;
+let book, rendition, bookKey, current, activeHighlightCfi = null, generation = 0, searchGeneration = 0;
 let opening = false;
 const palettes = { light: ['#ffffff', '#202b24'], sepia: ['#f5ecd9', '#392f23'], dark: ['#202421', '#e1e7df'] };
 function read(key, fallback) { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } }
 function save(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch { status('ブラウザーの保存領域が利用できません。読書は続けられます。'); } }
 function status(message, error = false) { $('status').textContent = message; $('status').classList.toggle('error', error); }
 function report(error) { console.error(error); status(`読み込みに失敗しました: ${error.message || error}`, true); }
-function navigate(target) { return rendition?.display(target).catch(report); }
+async function navigate(target) {
+  if (!rendition) return false;
+  try { await rendition.display(target); return true; }
+  catch (error) { report(error); return false; }
+}
+function clearSearchHighlight() {
+  if (activeHighlightCfi && rendition) {
+    try { rendition.annotations.remove(activeHighlightCfi, 'highlight'); } catch {}
+  }
+  activeHighlightCfi = null;
+}
+async function computeBookHash(bytes) {
+  if (globalThis.crypto?.subtle?.digest) {
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  // Fallback for non-secure HTTP contexts where SubtleCrypto is unavailable
+  const view = new Uint8Array(bytes);
+  let h1 = 0x811c9dc5 >>> 0, h2 = 0x01000193 >>> 0;
+  for (let i = 0; i < view.length; i++) {
+    h1 = Math.imul(h1 ^ view[i], 0x01000193) >>> 0;
+    h2 = Math.imul(h2 ^ (view[i] + (i & 0xff)), 0x85ebca6b) >>> 0;
+  }
+  return `fb-${view.length.toString(16)}-${h1.toString(16).padStart(8, '0')}${h2.toString(16).padStart(8, '0')}`;
+}
 function applySettings() {
   document.body.dataset.theme = $('theme').value;
   if (rendition) {
@@ -72,14 +96,13 @@ async function openFile(file) {
   $('search-button').disabled = true;
   $('results').replaceChildren(); $('search-status').textContent = '';
   $('previous').disabled = $('next').disabled = $('bookmark').disabled = true;
-  current = null; bookKey = null; renderBookmarks(); $('toc').replaceChildren();
+  clearSearchHighlight(); current = null; bookKey = null; renderBookmarks(); $('toc').replaceChildren();
   rendition?.destroy(); book?.destroy(); rendition = null; book = null;
   $('viewer').hidden = true; $('welcome').hidden = false;
   status('EPUBを読み込んでいます…');
   try {
     const bytes = await file.arrayBuffer();
-    const hash = await crypto.subtle.digest('SHA-256', bytes);
-    bookKey = `bibi-html5-${Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('')}`;
+    bookKey = `bibi-html5-${await computeBookHash(bytes)}`;
     const nextBook = ePub(); book = nextBook;
     // epub.js 0.3.93 resolves loaded.navigation only on success in unpack(),
     // so a broken nav/NCX would leave ready hanging. The navigation document
@@ -95,18 +118,25 @@ async function openFile(file) {
     };
     // Register before opening so EPUB scripts cannot run during rendering or search.
     nextBook.spine.hooks.content.register((doc, section) => {
-      doc.querySelectorAll('script,iframe,object,embed,form,base').forEach((node) => node.remove());
+      doc.querySelectorAll('script,iframe,object,embed,form,base,meta[http-equiv]').forEach((node) => node.remove());
       // Ignore any base supplied by the book, but keep epub.js link resolution
       // anchored to this chapter instead of the reader's /bibi/ URL.
       const base = doc.createElement('base');
       base.setAttribute('href', new URL(section.url, location.origin).href);
       (doc.head || doc.documentElement).prepend(base);
       for (const node of doc.querySelectorAll('*')) for (const attr of [...node.attributes]) {
-        if (/^on/i.test(attr.name) || (['href','src','action'].includes(attr.name) && /^\s*javascript:/i.test(attr.value))) node.removeAttribute(attr.name);
+        const name = attr.name.toLowerCase();
+        const cleaned = attr.value.replace(/[\u0000-\u001f\u007f]+/g, '').trim();
+        if (/^on/i.test(name) ||
+            (['href', 'xlink:href', 'src', 'action', 'formaction'].includes(name) &&
+             /^(?:javascript|vbscript):|^data:\s*text\/html/i.test(cleaned))) {
+          node.removeAttribute(attr.name);
+        }
       }
-      for (const node of doc.querySelectorAll('[src], [srcset], link[href], [poster], image')) {
+      for (const node of doc.querySelectorAll('[src], [srcset], link[href], [poster], image, use, feImage')) {
         for (const attr of [...node.attributes]) {
-          if (['src', 'href', 'xlink:href', 'poster', 'srcset'].includes(attr.name) && /(?:https?:)?\/\//i.test(attr.value)) node.removeAttribute(attr.name);
+          const name = attr.name.toLowerCase();
+          if (['src', 'href', 'xlink:href', 'poster', 'srcset'].includes(name) && /(?:https?:)?\/\//i.test(attr.value)) node.removeAttribute(attr.name);
         }
       }
       const meta = doc.createElement('meta'); meta.setAttribute('http-equiv', 'Content-Security-Policy');
@@ -160,7 +190,7 @@ document.addEventListener('drop', (event) => { event.preventDefault(); void open
 $('search-form').onsubmit = async (event) => {
   event.preventDefault(); const query = $('query').value.trim(); if (!book || !query) return;
   const token = ++searchGeneration, searchBook = book;
-  $('search-button').disabled = true; $('results').replaceChildren(); $('search-status').textContent = '検索しています…';
+  clearSearchHighlight(); $('search-button').disabled = true; $('results').replaceChildren(); $('search-status').textContent = '検索しています…';
   let count = 0;
   try {
     for (const section of searchBook.spine.spineItems) {
@@ -172,7 +202,7 @@ $('search-form').onsubmit = async (event) => {
           if (count >= 500) break;
           const li = document.createElement('li'), button = document.createElement('button');
           button.textContent = `章 ${section.index + 1}: ${match.excerpt}`;
-          button.onclick = async () => { await navigate(match.cfi); rendition?.annotations.highlight(match.cfi, {}, undefined, 'search-match', { fill: '#ffd665', 'fill-opacity': '0.45' }); hideMobilePanel(); };
+          button.onclick = async () => { clearSearchHighlight(); const ok = await navigate(match.cfi); if (ok && rendition) { rendition.annotations.highlight(match.cfi, {}, undefined, 'search-match', { fill: '#ffd665', 'fill-opacity': '0.45' }); activeHighlightCfi = match.cfi; } hideMobilePanel(); };
           li.append(button); $('results').append(li); count++;
         }
       } finally { section.unload(); }
