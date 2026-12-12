@@ -6,6 +6,9 @@
 #include <QEvent>
 #include <QResizeEvent>
 #include <QWheelEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include "droppedfiles.h"
 #include <QCloseEvent>
 #include <QApplication>
 #include <QMessageBox>
@@ -101,6 +104,34 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event) {
         (event->type() == QEvent::ApplicationPaletteChange ||
          event->type() == QEvent::PaletteChange)) {
         updatePageBackgroundColor();
+    }
+
+    // EPUB files dropped anywhere on the window, the reader views included. The
+    // filter sits on qApp, so it sees the drag before QWebEngineView handles it.
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove ||
+        event->type() == QEvent::Drop) {
+        auto* widget = qobject_cast<QWidget*>(obj);
+        auto* drop = static_cast<QDropEvent*>(event);
+        if (widget && widget->window() == this && drop->mimeData()->hasUrls()) {
+            const QString path = firstDroppedEpub(drop->mimeData()->urls());
+            if (path.isEmpty()) {
+                // Files, but no EPUB: show the "not allowed" cursor instead of
+                // letting the reader view take them.
+                if (event->type() != QEvent::Drop) drop->ignore();
+                return true;
+            }
+            drop->setDropAction(Qt::CopyAction);
+            drop->accept();
+            if (event->type() == QEvent::Drop) {
+                // Open after the drop returns: on Windows the drag source (Explorer)
+                // waits until it does, and opening can show a modal error dialog.
+                QTimer::singleShot(0, this, [this, path] {
+                    activateWindow();
+                    openEpub(path);
+                });
+            }
+            return true;
+        }
     }
 
     if (event->type() == QEvent::Wheel) {

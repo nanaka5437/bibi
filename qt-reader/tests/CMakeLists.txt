@@ -42,3 +42,7 @@ bibi_add_test(tst_epubreader
     ${READER_SRC}/epubreader.cpp)
 target_compile_definitions(tst_epubreader PRIVATE
     BIBI_SEARCH_FIXTURES="${CMAKE_CURRENT_SOURCE_DIR}/fixtures/search")
+
+bibi_add_test(tst_droppedfiles
+    tst_droppedfiles.cpp
+    ${READER_SRC}/droppedfiles.cpp)

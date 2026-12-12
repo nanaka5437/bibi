@@ -274,6 +274,9 @@ void MainWindow::setupUi() {
     connect(m_swapCheckTimer, &QTimer::timeout, this, &MainWindow::trySwap);
 
     qApp->installEventFilter(this);
+    // Drag events only reach widgets that accept drops; accepting here covers
+    // every part of the window. eventFilter() takes the EPUB files.
+    setAcceptDrops(true);
 }
 
 void MainWindow::setupMenuBar() {
