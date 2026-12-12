@@ -8,6 +8,9 @@ constexpr const char* kZoomFactorSettingKey        = "view/zoomFactor";
 constexpr const char* kPreloadModeSettingKey       = "view/preloadMode";
 constexpr const char* kPixelSwapDetectionSettingKey = "view/pixelSwapDetection";
 constexpr const char* kFolderRootSettingKey        = "library/rootFolder";
+// true: a dropped EPUB opens in a new window while this one already shows a book.
+// Read when the drop happens, so a change applies to every open window.
+constexpr const char* kDropOpensNewWindowSettingKey = "library/dropOpensNewWindow";
 
 inline QString loadScript(const char* path) {
     QFile f(path);

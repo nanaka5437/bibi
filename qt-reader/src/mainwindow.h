@@ -117,6 +117,7 @@ private:
     void closeSearchBar();
     void clearSearchHighlights();
     void showSettings();
+    void openDroppedEpub(const QString& filePath);
     void openExternalLink(const QUrl& url);
     int firstSearchResultAtOrAfterCurrentChapter() const;
     int lastSearchResultAtOrBeforeCurrentChapter() const;

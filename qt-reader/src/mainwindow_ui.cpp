@@ -163,6 +163,14 @@ void MainWindow::showSettings() {
         "無効: 描画を待たずに即切り替えます（切り替え速度優先）"));
     layout->addRow(tr("ページ切り替え"), pixelSwapCheck);
 
+    auto* dropCombo = new QComboBox(&dlg);
+    dropCombo->addItem(tr("このウィンドウで開く"));
+    dropCombo->addItem(tr("新しいウィンドウで開く"));
+    dropCombo->setCurrentIndex(
+        QSettings().value(kDropOpensNewWindowSettingKey, false).toBool() ? 1 : 0);
+    dropCombo->setToolTip(tr("本を表示していないウィンドウでは、どちらの設定でもそのウィンドウで開きます"));
+    layout->addRow(tr("EPUB をドロップしたとき"), dropCombo);
+
     auto* buttons = new QDialogButtonBox(
         QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dlg);
     layout->addRow(buttons);
@@ -180,6 +188,7 @@ void MainWindow::showSettings() {
         QSettings s;
         s.setValue(kPixelSwapDetectionSettingKey, m_pixelSwapDetection);
     }
+    QSettings().setValue(kDropOpensNewWindowSettingKey, dropCombo->currentIndex() == 1);
 }
 
 void MainWindow::openExternalLink(const QUrl& url) {
