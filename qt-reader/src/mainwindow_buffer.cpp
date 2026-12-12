@@ -11,7 +11,7 @@
 #include <QSettings>
 #include <QStatusBar>
 
-void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
+void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok, const QUrl& loadedUrl) {
     BufferedView* buf = nullptr;
     if (view == m_nextBuffer.view)          buf = &m_nextBuffer;
     else if (view == m_previousBuffer.view) buf = &m_previousBuffer;
@@ -22,8 +22,12 @@ void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
             buf->chapter.bookGeneration != m_bookGeneration) {
             return;
         }
+        // Compare the load that finished, not view->url(): when loadBufferedChapter()
+        // goes through about:blank to force a reload, the aborted about:blank load
+        // reports failure after view->url() already shows the chapter, and must not
+        // be taken for a failure of the chapter itself.
         if (!buf->chapter.expectedUrl.isEmpty() &&
-            view->url().path(QUrl::FullyDecoded) != buf->chapter.expectedUrl.path(QUrl::FullyDecoded)) {
+            loadedUrl.path(QUrl::FullyDecoded) != buf->chapter.expectedUrl.path(QUrl::FullyDecoded)) {
             return;
         }
     }
