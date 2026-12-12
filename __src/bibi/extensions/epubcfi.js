@@ -42,10 +42,10 @@ Bibi.x({
         if(!CFI.Path) return this.cancel(Foothold, `CFI`);
         if(this.parseString(',')) {
             CFI.Start = this.parseLocalPath();
-            if(!CFI.Start.Steps.length && !CFI.Start.TermStep) return this.cancel(Foothold, `CFI > Range`);
+            if(!CFI.Start || !CFI.Start.Steps.length) return this.cancel(Foothold, `CFI > Range`);
             if(!this.parseString(',')) return this.cancel(Foothold, 'CFI > Range');
             CFI.End   = this.parseLocalPath();
-            if(  !CFI.End.Steps.length &&   !CFI.End.TermStep) return this.cancel(Foothold, `CFI > Range`);
+            if(!CFI.End || !CFI.End.Steps.length) return this.cancel(Foothold, `CFI > Range`);
         }
         return CFI;
     };
@@ -86,10 +86,10 @@ Bibi.x({
         Step.Index = parseInt(Step.Index);
         if(this.parseString('[')) {
             if(Step.Type != 'TermStep') {
-                Step.ID = this.parseString(/^[a-zA-Z_:][a-zA-Z0-9_:\-\.]+/);
+                Step.ID = this.parseString(/^[a-zA-Z_:][a-zA-Z0-9_:\-\.]*/);
                 if(!Step.ID) return this.cancel(Foothold, `Step > Assertion > ID`);
             } else {
-                const CSV = [], Side = null, ValueRegExp = /^((\^[\^\[\]\(\)\,\;\=])|[_a-zA-Z0-9%\- ])*/;
+                const CSV = [], ValueRegExp = /^((\^[\^\[\]\(\)\,\;\=])|[_a-zA-Z0-9%\- ])*/; let Side = null;
                 CSV.push(this.parseString(ValueRegExp));
                 if(this.parseString(',')) CSV.push(this.parseString(ValueRegExp));
                 if(CSV[0]) Step.Preceding = CSV[0];
@@ -146,15 +146,18 @@ Bibi.x({
         let ElementSelector = null, TextNodeIndex = null, TermStep = null, IndirectPath = null;
         if(CFI.Path.Steps[2] && CFI.Path.Steps[2].Steps) {
             ElementSelector = '';
-            CFI.Path.Steps[2].Steps.forEach((Step, i) => {
-                if(Step.Type == 'IndirectPath') { IndirectPath = Step; return false; }
-                if(Step.Type == 'TermStep')     { TermStep     = Step; return false; }
+            const escapeCSSId = (Id) => (typeof CSS != 'undefined' && typeof CSS.escape == 'function') ? CSS.escape(Id) : Id.replace(/([^\w-])/g, '\\$1');
+            const Steps = CFI.Path.Steps[2].Steps;
+            for(let i = 0; i < Steps.length; i++) {
+                const Step = Steps[i];
+                if(Step.Type == 'IndirectPath') { IndirectPath = Step; break; }
+                if(Step.Type == 'TermStep')     { TermStep     = Step; break; }
                 if(Step.Index % 2 == 1) {
                     TextNodeIndex = Step.Index - 1;
-                    if(i != CFI.Path.Steps[2].Steps.length - 2) return false;
+                    if(i != Steps.length - 2) break;
                 }
-                if(TextNodeIndex === null) ElementSelector = Step.ID ? '#' + Step.ID : ElementSelector + '>*:nth-child(' + (Step.Index / 2) + ')';
-            });
+                if(TextNodeIndex === null) ElementSelector = Step.ID ? '#' + escapeCSSId(Step.ID) : ElementSelector + '>*:nth-child(' + (Step.Index / 2) + ')';
+            }
             if(ElementSelector && /^>/.test(ElementSelector)) ElementSelector = 'html' + ElementSelector;
             if(!ElementSelector) ElementSelector = null;
         }
