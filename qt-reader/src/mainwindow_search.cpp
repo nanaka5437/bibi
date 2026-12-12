@@ -11,6 +11,7 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QTimer>
+#include <QElapsedTimer>
 #include <QTreeWidget>
 #include <QAbstractItemView>
 #include <QTabWidget>
@@ -164,8 +165,7 @@ void MainWindow::openSearchResults() {
             if (m_searchResults.isEmpty()) return;
             refreshSearchResultList();
             if (m_sideTabs && m_searchResultTree) {
-                m_sideTabs->setVisible(true);
-                m_sideTabs->setCurrentWidget(m_searchResultTree);
+                showSidePanel(m_searchResultTree);
                 m_searchResultTree->setFocus(Qt::OtherFocusReason);
             }
         };
@@ -174,8 +174,7 @@ void MainWindow::openSearchResults() {
     }
     refreshSearchResultList();
     if (m_sideTabs && m_searchResultTree) {
-        m_sideTabs->setVisible(true);
-        m_sideTabs->setCurrentWidget(m_searchResultTree);
+        showSidePanel(m_searchResultTree);
         m_searchResultTree->setFocus(Qt::OtherFocusReason);
     }
 }
@@ -204,8 +203,10 @@ void MainWindow::clearSearchHighlights() {
     m_highlightedSearchQuery.clear();
     m_highlightedSearchChapter = -1;
 
-    if (!m_activePage) return;
-    m_activePage->runJavaScript(loadScript(":/scripts/bibi_clear_highlights.js"));
+    const QString js = loadScript(":/scripts/bibi_clear_highlights.js");
+    for (EpubWebPage* page : {m_pageA, m_pageB, m_pageC}) {
+        if (page) page->runJavaScript(js);
+    }
 }
 
 void MainWindow::refreshSearchResultList() {
@@ -252,6 +253,13 @@ void MainWindow::onSearchResultActivated(QTreeWidgetItem* item, int /*column*/) 
     if (!item) return;
     const int resultIndex = item->data(0, Qt::UserRole).toInt();
     if (resultIndex < 0 || resultIndex >= m_searchResults.size()) return;
+
+    static QElapsedTimer lastTimer;
+    static int lastIndex = -1;
+    if (lastTimer.isValid() && lastIndex == resultIndex && lastTimer.elapsed() < 250)
+        return;
+    lastTimer.restart();
+    lastIndex = resultIndex;
 
     m_searchIndex = resultIndex;
     updateSearchCountLabel();

@@ -9,6 +9,7 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QUuid>
+#include <QPointer>
 #include <QDateTime>
 #include <QTabWidget>
 #include <QAbstractItemView>
@@ -35,17 +36,18 @@ public:
 } // namespace
 
 void MainWindow::addBookmark() {
-    if (!m_reader->isOpen() || m_currentChapter < 0) return;
+    if (!m_reader->isOpen() || !m_activePage || m_activeChapter < 0) return;
 
     // Capture at call time — the callback runs asynchronously and these may have changed by then.
-    const QString epubPath    = m_reader->filePath();
-    const int     chapterIndex = m_currentChapter;
-    const QString label0      = chapterLabel(chapterIndex);
+    const QString epubPath     = m_reader->filePath();
+    const int     chapterIndex = m_activeChapter;
+    const QString label0       = chapterLabel(chapterIndex);
+    QPointer<MainWindow> self(this);
 
     m_activePage->runJavaScript(
         loadScript(":/scripts/bibi_get_reading_position.js"),
-        [this, epubPath, chapterIndex, label0](const QVariant& v) {
-            if (!m_reader->isOpen() || m_reader->filePath() != epubPath) return;
+        [self, epubPath, chapterIndex, label0](const QVariant& v) {
+            if (!self || !self->m_reader->isOpen() || self->m_reader->filePath() != epubPath) return;
             const double pos = v.toDouble();
             Bookmark bm;
             bm.id             = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -56,10 +58,10 @@ void MainWindow::addBookmark() {
                                     .arg(label0)
                                     .arg(qRound(pos * 100.0));
             bm.createdAt      = QDateTime::currentDateTime();
-            m_bookmarkManager->addBookmark(bm);
-            refreshBookmarkList();
-            m_sideTabs->setCurrentWidget(m_bookmarkTree);
-            statusBar()->showMessage(tr("しおりを追加しました"), 1500);
+            self->m_bookmarkManager->addBookmark(bm);
+            self->refreshBookmarkList();
+            self->showSidePanel(self->m_bookmarkTree);
+            self->statusBar()->showMessage(tr("しおりを追加しました"), 1500);
         });
 }
 
@@ -70,8 +72,7 @@ void MainWindow::manageBookmarks() {
     }
 
     refreshBookmarkList();
-    m_sideTabs->setVisible(true);
-    m_sideTabs->setCurrentWidget(m_bookmarkTree);
+    showSidePanel(m_bookmarkTree);
     if (m_bookmarkTree->topLevelItemCount() == 0)
         QMessageBox::information(this, tr("しおり"), tr("しおりがありません。"));
 }

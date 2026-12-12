@@ -185,7 +185,7 @@ void MainWindow::setupUi() {
                 const QString expectedPath = m_reader->chapter(buffer->chapter.chapterIndex).href;
                 if (loadedPath != expectedPath) return;
 
-                applyZoomToViews();
+                applyZoomToView(buffer->view);
                 if (buffer->chapter.alignImageOnlyInitialRight) {
                     pg->runJavaScript(
                         "if (window._bibiAlignImageOnlyInitialRight) "
@@ -297,7 +297,7 @@ void MainWindow::setupMenuBar() {
 
     auto* quitAct = fileMenu->addAction(tr("終了(&Q)"));
     quitAct->setShortcut(QKeySequence::Quit);
-    connect(quitAct, &QAction::triggered, qApp, &QApplication::quit);
+    connect(quitAct, &QAction::triggered, this, &QWidget::close);
 
     auto* viewMenu = menuBar()->addMenu(tr("表示(&V)"));
 
@@ -321,10 +321,10 @@ void MainWindow::setupMenuBar() {
 
     viewMenu->addSeparator();
 
-    auto* toggleTocAct = viewMenu->addAction(tr("目次パネル(&T)"));
-    toggleTocAct->setCheckable(true);
-    toggleTocAct->setChecked(true);
-    connect(toggleTocAct, &QAction::toggled, m_sideTabs, &QWidget::setVisible);
+    m_toggleSidePanelAct = viewMenu->addAction(tr("目次パネル(&T)"));
+    m_toggleSidePanelAct->setCheckable(true);
+    m_toggleSidePanelAct->setChecked(true);
+    connect(m_toggleSidePanelAct, &QAction::toggled, m_sideTabs, &QWidget::setVisible);
 
     viewMenu->addSeparator();
 
