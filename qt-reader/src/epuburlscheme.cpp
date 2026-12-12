@@ -13,7 +13,7 @@ void EpubUrlScheme::setReader(EpubReader* reader) {
 }
 
 void EpubUrlScheme::requestStarted(QWebEngineUrlRequestJob* request) {
-    QString path = request->requestUrl().path();
+    QString path = request->requestUrl().path(QUrl::FullyDecoded);
     if (path.startsWith('/')) path = path.mid(1);
 
     // Reject path traversal: a ".." segment can reference ZIP entries outside the EPUB root
@@ -30,7 +30,7 @@ void EpubUrlScheme::requestStarted(QWebEngineUrlRequestJob* request) {
     }
 
     QByteArray data = m_reader->fileData(path);
-    if (data.isEmpty()) {
+    if (data.isNull()) {
         request->fail(QWebEngineUrlRequestJob::UrlNotFound);
         return;
     }
@@ -38,7 +38,7 @@ void EpubUrlScheme::requestStarted(QWebEngineUrlRequestJob* request) {
     QString mime = m_reader->mimeTypeForPath(path);
     if (mime.isEmpty()) {
         static const QMimeDatabase db;
-        mime = db.mimeTypeForData(data).name();
+        mime = db.mimeTypeForFileNameAndData(path, data).name();
     }
 
     auto* buf = new QBuffer;

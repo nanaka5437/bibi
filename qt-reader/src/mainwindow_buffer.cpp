@@ -23,7 +23,7 @@ void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
             return;
         }
         if (!buf->chapter.expectedUrl.isEmpty() &&
-            view->url().path() != buf->chapter.expectedUrl.path()) {
+            view->url().path(QUrl::FullyDecoded) != buf->chapter.expectedUrl.path(QUrl::FullyDecoded)) {
             return;
         }
     }
@@ -160,7 +160,7 @@ void MainWindow::loadBufferedChapter(BufferedView& buffer, int index, bool scrol
     m_swapCheckTimer->stop();
     const quint64 gen = ++m_loadGeneration;
     EpubChapter ch = m_reader->chapter(index);
-    const QUrl targetUrl("epub:///" + ch.href);
+    const QUrl targetUrl = makeEpubUrl(ch.href);
 
     buffer.chapter.chapterIndex = index;
     buffer.chapter.ready = false;
@@ -177,7 +177,7 @@ void MainWindow::loadBufferedChapter(BufferedView& buffer, int index, bool scrol
     }
 
     setViewLoaded(buffer.view, false);
-    if (buffer.view->url().path() == targetUrl.path())
+    if (buffer.view->url().path(QUrl::FullyDecoded) == targetUrl.path(QUrl::FullyDecoded))
         buffer.view->setUrl(QUrl(QStringLiteral("about:blank")));
     buffer.view->setUrl(targetUrl);
 }

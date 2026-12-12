@@ -1,4 +1,5 @@
 #pragma once
+#include <QUrl>
 #include <QFile>
 #include <QString>
 #include <QDebug>
@@ -15,4 +16,13 @@ inline QString loadScript(const char* path) {
         return {};
     }
     return QString::fromUtf8(f.readAll());
+}
+
+inline QUrl makeEpubUrl(const QString& epubPath, const QString& fragment = {}) {
+    QUrl url;
+    url.setScheme(QStringLiteral("epub"));
+    url.setPath(u'/' + epubPath, QUrl::DecodedMode);
+    if (!fragment.isEmpty())
+        url.setFragment(fragment, QUrl::DecodedMode);
+    return url;
 }

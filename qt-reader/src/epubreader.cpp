@@ -280,11 +280,27 @@ void EpubReader::prefetchChapter(int index) const {
 
 // Resolve relative href against a base directory (both epub-root-relative)
 QString EpubReader::resolvePath(const QString& baseDir, const QString& rel) {
-    if (rel.startsWith('/')) return rel.mid(1);
-    if (baseDir.isEmpty())   return rel;
-    // Use QUrl for correct relative-path resolution (handles ../)
-    QUrl base("epub:///" + baseDir + "/dummy");
-    return base.resolved(QUrl(rel)).path().mid(1);  // strip leading /
+    QStringList parts;
+    if (!rel.startsWith(u'/') && !baseDir.isEmpty()) {
+        for (const QString& seg : baseDir.split(u'/', Qt::SkipEmptyParts)) {
+            if (seg == QLatin1String(".")) continue;
+            if (seg == QLatin1String("..")) {
+                if (!parts.isEmpty()) parts.removeLast();
+            } else {
+                parts.append(seg);
+            }
+        }
+    }
+    for (const QString& seg : rel.split(u'/', Qt::SkipEmptyParts)) {
+        if (seg == QLatin1String(".")) continue;
+        if (seg == QLatin1String("..")) {
+            if (parts.isEmpty()) return {}; // reject traversal above EPUB root
+            parts.removeLast();
+        } else {
+            parts.append(seg);
+        }
+    }
+    return parts.join(u'/');
 }
 
 bool EpubReader::parseContainer() {
@@ -363,7 +379,8 @@ bool EpubReader::parseOpf(const QString& opfPath) {
         QString properties = item.attribute("properties");
 
         // Decode percent-encoding in href
-        QString fullHref  = resolvePath(m_opfDir, QUrl::fromPercentEncoding(href.toUtf8()));
+        QString rawPath   = href.section(u'#', 0, 0).section(u'?', 0, 0);
+        QString fullHref  = resolvePath(m_opfDir, QUrl::fromPercentEncoding(rawPath.toUtf8()));
         m_idToHref[id]    = fullHref;
         newMimeTypes[fullHref] = mediaType;
 
@@ -431,6 +448,7 @@ bool EpubReader::parseTocNcx(const QString& ncxPath) {
     struct NcxParser {
         const EpubReader* self;
         QString baseDir;
+        QString selfPath;
 
         QList<NavPoint> parse(const QDomElement& parent) const {
             QList<NavPoint> result;
@@ -445,12 +463,14 @@ bool EpubReader::parseTocNcx(const QString& ncxPath) {
                 np.label = label.text().trimmed();
 
                 QDomElement content = firstChildByLocalName(el, QStringLiteral("content"));
-                QString src = QUrl::fromPercentEncoding(
-                    content.attribute("src").toUtf8());
-                // Resolve fragment-stripped path, then re-append fragment
-                QString path = src.section('#', 0, 0);
-                QString frag = src.section('#', 1);
-                QString resolved = EpubReader::resolvePath(baseDir, path);
+                const QString rawSrc = content.attribute("src");
+                const int hashIdx = rawSrc.indexOf(u'#');
+                const QString rawPath = (hashIdx >= 0 ? rawSrc.left(hashIdx) : rawSrc).section(u'?', 0, 0);
+                const QString frag = hashIdx >= 0 ? QUrl::fromPercentEncoding(rawSrc.mid(hashIdx + 1).toUtf8()) : QString{};
+                const QString decodedPath = QUrl::fromPercentEncoding(rawPath.toUtf8());
+                const QString resolved = decodedPath.isEmpty()
+                    ? selfPath
+                    : EpubReader::resolvePath(baseDir, decodedPath);
                 np.src = frag.isEmpty() ? resolved : resolved + "#" + frag;
 
                 np.children = parse(el);
@@ -460,7 +480,7 @@ bool EpubReader::parseTocNcx(const QString& ncxPath) {
         }
     };
 
-    NcxParser parser{this, ncxDir};
+    NcxParser parser{this, ncxDir, ncxPath};
     m_toc = parser.parse(maps.first());
     return true;
 }
@@ -487,7 +507,7 @@ bool EpubReader::parseNavXhtml(const QString& navPath) {
 
         QDomElement ol = firstChildByLocalName(nav, QStringLiteral("ol"));
         if (!ol.isNull()) {
-            m_toc = parseNavList(ol, navDir);
+            m_toc = parseNavList(ol, navDir, navPath);
         }
         break;
     }
@@ -495,7 +515,8 @@ bool EpubReader::parseNavXhtml(const QString& navPath) {
 }
 
 QList<NavPoint> EpubReader::parseNavList(const QDomElement& olEl,
-                                          const QString& baseDir) const {
+                                          const QString& baseDir,
+                                          const QString& selfPath) const {
     QList<NavPoint> result;
     QDomNodeList lis = olEl.childNodes();
 
@@ -508,18 +529,22 @@ QList<NavPoint> EpubReader::parseNavList(const QDomElement& olEl,
         if (a.isNull()) a = firstChildByLocalName(li, QStringLiteral("span"));
 
         np.label = a.text().trimmed();
-        QString href = QUrl::fromPercentEncoding(a.attribute("href").toUtf8());
+        const QString rawHref = a.attribute("href");
 
-        if (!href.isEmpty()) {
-            QString path = href.section('#', 0, 0);
-            QString frag = href.section('#', 1);
-            QString resolved = resolvePath(baseDir, path);
+        if (!rawHref.isEmpty()) {
+            const int hashIdx = rawHref.indexOf(u'#');
+            const QString rawPath = (hashIdx >= 0 ? rawHref.left(hashIdx) : rawHref).section(u'?', 0, 0);
+            const QString frag = hashIdx >= 0 ? QUrl::fromPercentEncoding(rawHref.mid(hashIdx + 1).toUtf8()) : QString{};
+            const QString decodedPath = QUrl::fromPercentEncoding(rawPath.toUtf8());
+            const QString resolved = decodedPath.isEmpty()
+                ? selfPath
+                : resolvePath(baseDir, decodedPath);
             np.src = frag.isEmpty() ? resolved : resolved + "#" + frag;
         }
 
         QDomElement subOl = firstChildByLocalName(li, QStringLiteral("ol"));
         if (!subOl.isNull()) {
-            np.children = parseNavList(subOl, baseDir);
+            np.children = parseNavList(subOl, baseDir, selfPath);
         }
 
         if (!np.label.isEmpty()) result.append(np);

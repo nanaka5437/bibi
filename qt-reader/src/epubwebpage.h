@@ -42,9 +42,9 @@ protected:
         if (scheme == QLatin1String("epub")) {
             if (isMainFrame && type == NavigationTypeLinkClicked) {
                 // 同一ドキュメント内のフラグメントジャンプはブラウザに任せる。
-                if (url.path() == this->url().path())
+                if (url.path(QUrl::FullyDecoded) == this->url().path(QUrl::FullyDecoded))
                     return true;
-                QString href = url.path().mid(1);
+                QString href = url.path(QUrl::FullyDecoded).mid(1);
                 if (url.hasFragment())
                     href += u'#' + url.fragment();
                 emit navigationToHref(href);

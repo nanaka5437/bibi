@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "mainwindow_private.h"
 #include <QWebEngineView>
 #include <QUrl>
 #include <QTimer>
@@ -50,8 +51,7 @@ void MainWindow::goToHref(const QString& href) {
     if (idx < 0) return;
 
     EpubChapter ch = m_reader->chapter(idx);
-    QUrl url("epub:///" + ch.href);
-    if (!frag.isEmpty()) url.setFragment(frag);
+    const QUrl url = makeEpubUrl(ch.href, frag);
 
     // Same-chapter fragment navigation: scroll immediately in the active view
     // instead of reloading in a background buffer (where Chromium skips loadFinished).
@@ -91,7 +91,7 @@ void MainWindow::goToHref(const QString& href) {
     m_nextBuffer.page->setProperty("bibiBookGen", m_bookGeneration);
     setViewLoaded(m_nextBuffer.view, false);
     // Avoid Chromium skipping loadFinished when the buffer already holds the same document
-    if (m_nextBuffer.view->url().path() == url.path())
+    if (m_nextBuffer.view->url().path(QUrl::FullyDecoded) == url.path(QUrl::FullyDecoded))
         m_nextBuffer.view->setUrl(QUrl(QStringLiteral("about:blank")));
     m_nextBuffer.view->setUrl(url);
 

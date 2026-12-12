@@ -181,7 +181,7 @@ void MainWindow::setupUi() {
                 if (buffer->chapter.bookGeneration != m_bookGeneration) return;
                 if (pg->property("bibiBookGen").toULongLong() != m_bookGeneration ||
                     pg->property("bibiLoadGen").toULongLong() != buffer->chapter.loadGeneration) return;
-                const QString loadedPath = pg->url().path().mid(1);
+                const QString loadedPath = pg->url().path(QUrl::FullyDecoded).mid(1);
                 const QString expectedPath = m_reader->chapter(buffer->chapter.chapterIndex).href;
                 if (loadedPath != expectedPath) return;
 
@@ -215,7 +215,7 @@ void MainWindow::setupUi() {
         });
         connect(view, &QWebEngineView::urlChanged, this, [this, view](const QUrl& url) {
             if (view != m_activeView || url.scheme() != "epub") return;
-            QString path = url.path().mid(1);
+            QString path = url.path(QUrl::FullyDecoded).mid(1);
             int idx = hrefToChapterIndex(path);
             if (idx >= 0)
                 m_activeChapter = idx;
