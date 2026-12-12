@@ -6,6 +6,10 @@
 #include <QEvent>
 #include <QResizeEvent>
 #include <QWheelEvent>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QProcess>
+#include "droppedfiles.h"
 #include <QCloseEvent>
 #include <QApplication>
 #include <QMessageBox>
@@ -103,6 +107,31 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event) {
         updatePageBackgroundColor();
     }
 
+    // EPUB files dropped anywhere on the window, the reader views included. The
+    // filter sits on qApp, so it sees the drag before QWebEngineView handles it.
+    if (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove ||
+        event->type() == QEvent::Drop) {
+        auto* widget = qobject_cast<QWidget*>(obj);
+        auto* drop = static_cast<QDropEvent*>(event);
+        if (widget && widget->window() == this && drop->mimeData()->hasUrls()) {
+            const QString path = firstDroppedEpub(drop->mimeData()->urls());
+            if (path.isEmpty()) {
+                // Files, but no EPUB: show the "not allowed" cursor instead of
+                // letting the reader view take them.
+                if (event->type() != QEvent::Drop) drop->ignore();
+                return true;
+            }
+            drop->setDropAction(Qt::CopyAction);
+            drop->accept();
+            if (event->type() == QEvent::Drop) {
+                // Open after the drop returns: on Windows the drag source (Explorer)
+                // waits until it does, and opening can show a modal error dialog.
+                QTimer::singleShot(0, this, [this, path] { openDroppedEpub(path); });
+            }
+            return true;
+        }
+    }
+
     if (event->type() == QEvent::Wheel) {
         auto* we = static_cast<QWheelEvent*>(event);
         if (we->modifiers() & Qt::ControlModifier) {
@@ -126,6 +155,29 @@ bool MainWindow::eventFilter(QObject* obj, QEvent* event) {
 }
 
 // ── EPUB Loading ──────────────────────────────────────────────────────────
+
+void MainWindow::openDroppedEpub(const QString& path) {
+    const bool newWindow = QSettings().value(kDropOpensNewWindowSettingKey, false).toBool();
+    // An empty window takes the book itself, whatever the setting.
+    if (!newWindow || !m_reader || !m_reader->isOpen()) {
+        activateWindow();
+        openEpub(path);
+        return;
+    }
+
+    // A new window is a new process, as when an .epub is opened from the file
+    // manager: each window keeps its own WebEngine profile and book, and the
+    // bookmark storage already copes with several instances.
+    QString program = QCoreApplication::applicationFilePath();
+#ifdef Q_OS_LINUX
+    // Inside an AppImage the binary lives in a mount that goes away with this
+    // process; start the AppImage itself.
+    const QString appImage = qEnvironmentVariable("APPIMAGE");
+    if (!appImage.isEmpty()) program = appImage;
+#endif
+    if (!QProcess::startDetached(program, {path}))
+        statusBar()->showMessage(tr("新しいウィンドウを開けませんでした"), 5000);
+}
 
 void MainWindow::openEpub(const QString& path) {
     // Bookmarks and reading positions are keyed by this path, so every entry

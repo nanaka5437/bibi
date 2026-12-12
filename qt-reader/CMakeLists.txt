@@ -36,6 +36,7 @@ set(SOURCES
     src/epubrequestinterceptor.cpp
     src/bookmarkmanager.cpp
     src/recentfiles.cpp
+    src/droppedfiles.cpp
     resources.qrc
 )
 
