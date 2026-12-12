@@ -151,6 +151,8 @@ void MainWindow::openEpub(const QString& path) {
     // closeSearchBar() resets all search fields and hides the bar if visible.
     closeSearchBar();
 
+    ++m_bookGeneration;
+    ++m_swapGeneration;
     m_isRtl = (m_reader->metadata().pageProgressionDirection == "rtl");
 
     if (m_isRtl) {

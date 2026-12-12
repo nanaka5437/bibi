@@ -5,17 +5,30 @@
 #include <QWebEnginePage>
 #include <QImage>
 #include <QTimer>
+#include <QPointer>
 #include <QUrl>
 #include <QPalette>
 #include <QSettings>
 #include <QStatusBar>
 
 void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
-    if (!ok) {
-        BufferedView* buf = nullptr;
-        if (view == m_nextBuffer.view)     buf = &m_nextBuffer;
-        else if (view == m_previousBuffer.view) buf = &m_previousBuffer;
+    BufferedView* buf = nullptr;
+    if (view == m_nextBuffer.view)          buf = &m_nextBuffer;
+    else if (view == m_previousBuffer.view) buf = &m_previousBuffer;
 
+    // Ignore stale/aborted loadFinished notifications from a previous URL or book
+    if (buf) {
+        if (buf->chapter.chapterIndex < 0 ||
+            buf->chapter.bookGeneration != m_bookGeneration) {
+            return;
+        }
+        if (!buf->chapter.expectedUrl.isEmpty() &&
+            view->url().path() != buf->chapter.expectedUrl.path()) {
+            return;
+        }
+    }
+
+    if (!ok) {
         if (buf && buf->chapter.forNavigation) {
             m_swapCheckTimer->stop();
             if (m_swapBuffer == buf)
@@ -51,7 +64,6 @@ void MainWindow::handleLoadFinished(QWebEngineView* view, bool ok) {
     const int scrollToEnd              = scrollToEndForView(view) ? 1 : 0;
     const int alignImageOnlyInitialRight = alignImageOnlyInitialRightForView(view) ? 1 : 0;
     const int alignImageOnlyInitialLeft  = alignImageOnlyInitialLeftForView(view) ? 1 : 0;
-    m_scrollToEnd = false;
     view->page()->runJavaScript(
         loadScript(":/scripts/bibi_page_ready.js")
             .arg(isRtl).arg(scrollToEnd)
@@ -124,7 +136,17 @@ void MainWindow::performSwap() {
     if (m_postSwapAction) {
         auto action = std::move(m_postSwapAction);
         m_postSwapAction = nullptr;
-        QTimer::singleShot(0, this, [action]{ action(); });
+        const quint64 swapGen = m_swapGeneration;
+        const quint64 bookGen = m_bookGeneration;
+        const int expectedChapter = m_activeChapter;
+        QPointer<EpubWebPage> expectedPage(m_activePage);
+        QTimer::singleShot(0, this, [this, action, swapGen, bookGen, expectedChapter, expectedPage]() {
+            if (m_swapGeneration != swapGen || m_bookGeneration != bookGen ||
+                m_activeChapter != expectedChapter || !expectedPage || m_activePage != expectedPage) {
+                return;
+            }
+            action();
+        });
     }
 
     QTimer::singleShot(0, this, &MainWindow::refreshPreloads);
@@ -136,17 +158,28 @@ void MainWindow::loadBufferedChapter(BufferedView& buffer, int index, bool scrol
     if (index < 0 || index >= m_reader->chapterCount()) return;
 
     m_swapCheckTimer->stop();
+    const quint64 gen = ++m_loadGeneration;
+    EpubChapter ch = m_reader->chapter(index);
+    const QUrl targetUrl("epub:///" + ch.href);
+
     buffer.chapter.chapterIndex = index;
     buffer.chapter.ready = false;
     buffer.chapter.forNavigation = forNavigation;
     buffer.chapter.scrollToEnd = scrollToEnd;
     buffer.chapter.alignImageOnlyInitialRight = alignImageOnlyInitialRight;
     buffer.chapter.alignImageOnlyInitialLeft = alignImageOnlyInitialLeft;
-    m_scrollToEnd = scrollToEnd;
+    buffer.chapter.bookGeneration = m_bookGeneration;
+    buffer.chapter.loadGeneration = gen;
+    buffer.chapter.expectedUrl = targetUrl;
+    if (buffer.page) {
+        buffer.page->setProperty("bibiLoadGen", gen);
+        buffer.page->setProperty("bibiBookGen", m_bookGeneration);
+    }
 
-    EpubChapter ch = m_reader->chapter(index);
     setViewLoaded(buffer.view, false);
-    buffer.view->setUrl(QUrl("epub:///" + ch.href));
+    if (buffer.view->url().path() == targetUrl.path())
+        buffer.view->setUrl(QUrl(QStringLiteral("about:blank")));
+    buffer.view->setUrl(targetUrl);
 }
 
 int MainWindow::nextReadingChapterIndex() const {
@@ -164,7 +197,8 @@ int MainWindow::previousReadingChapterIndex() const {
 void MainWindow::refreshPreloads() {
     if (m_preloadMode == PreloadMode::None) return;
     if (!m_reader->isOpen() || m_postSwapAction) return;
-    if (m_swapCheckTimer && m_swapCheckTimer->isActive()) return;
+    if (m_swapBuffer || (m_swapCheckTimer && m_swapCheckTimer->isActive())) return;
+    if (m_nextBuffer.chapter.forNavigation || m_previousBuffer.chapter.forNavigation) return;
 
     const int next = nextReadingChapterIndex();
     if (next >= 0 &&
@@ -213,7 +247,7 @@ bool MainWindow::scrollToEndForView(QWebEngineView* view) const {
         return m_nextBuffer.chapter.scrollToEnd;
     if (view && view->page() == m_previousBuffer.page)
         return m_previousBuffer.chapter.scrollToEnd;
-    return m_scrollToEnd;
+    return false;
 }
 
 bool MainWindow::alignImageOnlyInitialRightForView(QWebEngineView* view) const {
@@ -255,7 +289,7 @@ void MainWindow::promoteBuffer(BufferedView& buffer) {
         if (movedNext) {
             m_previousBuffer.view = oldActiveView;
             m_previousBuffer.page = oldActivePage;
-            m_previousBuffer.chapter = {oldChapter, true, false, true, false, true};
+            m_previousBuffer.chapter = {};
             m_nextBuffer.view = spareView;
             m_nextBuffer.page = sparePage;
             m_nextBuffer.chapter = {};
@@ -273,7 +307,7 @@ void MainWindow::promoteBuffer(BufferedView& buffer) {
         if (movedPrevious) {
             m_nextBuffer.view = oldActiveView;
             m_nextBuffer.page = oldActivePage;
-            m_nextBuffer.chapter = {oldChapter, true, false, false, true, false};
+            m_nextBuffer.chapter = {};
             m_previousBuffer.view = spareView;
             m_previousBuffer.page = sparePage;
             m_previousBuffer.chapter = {};
