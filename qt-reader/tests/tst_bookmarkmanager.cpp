@@ -2,6 +2,7 @@
 #include <QtTest>
 #include <QDir>
 #include <QFile>
+#include <QLockFile>
 #include <QStandardPaths>
 
 namespace {
@@ -90,6 +91,24 @@ private slots:
         QVERIFY(a.readingPositionForEpub(bookPath("two.epub"), &read));
         QCOMPARE(read.chapterIndex, 5);
         QVERIFY(!QFile::exists(m_dir + "/storage.lock"));
+    }
+
+    // A lock held elsewhere (another instance, or a stale one not yet expired)
+    // must not drop the reading position saved when a book is closed.
+    void savesEvenWhenLockIsHeld() {
+        BookmarkManager manager;
+        QLockFile other(m_dir + "/storage.lock");
+        QVERIFY(other.tryLock(0));
+
+        ReadingPosition pos;
+        pos.epubPath = bookPath("locked.epub");
+        pos.chapterIndex = 7;
+        manager.saveReadingPosition(pos);
+        other.unlock();
+
+        ReadingPosition read;
+        QVERIFY(BookmarkManager().readingPositionForEpub(bookPath("locked.epub"), &read));
+        QCOMPARE(read.chapterIndex, 7);
     }
 
     void corruptFileIsMovedAsideNotWiped() {

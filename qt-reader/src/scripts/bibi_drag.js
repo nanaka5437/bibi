@@ -38,6 +38,8 @@
     }, true);
 
     document.addEventListener('mousemove', function(e) {
+        // The button was released outside the page, where no mouseup reaches us.
+        if (drag.active && !(e.buttons & 1)) endDrag();
         if (drag.active) {
             var el = scrollElement();
             el.scrollLeft = drag.sl + (drag.x - e.clientX);
@@ -54,6 +56,9 @@
         el.style.cursor = canDragPan() ? 'grab' : '';
         el.style.userSelect = '';
     }
-    document.addEventListener('mouseup',    endDrag, true);
-    document.addEventListener('mouseleave', endDrag, false);
+    document.addEventListener('mouseup', endDrag, true);
+    // mouseleave does not bubble: on the root element it fires only when the
+    // pointer leaves the page, not when it crosses child element boundaries.
+    document.documentElement.addEventListener('mouseleave', endDrag);
+    window.addEventListener('blur', endDrag);
 })();
