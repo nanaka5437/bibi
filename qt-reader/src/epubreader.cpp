@@ -10,6 +10,7 @@
 #include <QSet>
 #include <QMutex>
 #include <QMutexLocker>
+#include <QDebug>
 #include <atomic>
 #include <functional>
 
@@ -156,6 +157,7 @@ void EpubReader::close() {
         m_lruList.clear();
         m_lruIndex.clear();
         m_cacheBytes = 0;
+        m_rejectedEntries.clear();
     }
 }
 
@@ -186,10 +188,10 @@ QByteArray EpubReader::fileData(const QString& epubPath) const {
     // ② ZIP から解凍
     if (!m_zip->isOpen) return {};
     QByteArray result;
+    QString rejection;
     {
         QMutexLocker zipLk(&m_zip->mutex);
         if (!m_zip->isOpen) return {};
-        constexpr size_t kMaxEntryUncompSize = 64ULL * 1024 * 1024; // 64 MB
         const QByteArray utf8Path = epubPath.toUtf8();
         const int fileIdx = mz_zip_reader_locate_file(&m_zip->archive, utf8Path.constData(), nullptr, 0);
         if (fileIdx < 0) return {};
@@ -197,36 +199,43 @@ QByteArray EpubReader::fileData(const QString& epubPath) const {
         mz_zip_archive_file_stat stat{};
         if (!mz_zip_reader_file_stat(&m_zip->archive, static_cast<mz_uint>(fileIdx), &stat))
             return {};
-        if (stat.m_is_directory || stat.m_uncomp_size > kMaxEntryUncompSize)
-            return {};
+        if (stat.m_is_directory) return {};
+        // ZIP ヘッダーの申告値で先に判定する（偽装されていても下の展開中の判定で止まる）
+        rejection = entrySizeRejection(stat.m_uncomp_size, stat.m_comp_size);
 
-        struct ExtractCtx {
-            QByteArray buffer;
-            size_t maxBytes;
-            bool overflow = false;
-        };
-        ExtractCtx ctx;
-        ctx.maxBytes = kMaxEntryUncompSize;
-        ctx.buffer = QByteArray("", 0);
-        if (stat.m_uncomp_size > 0)
-            ctx.buffer.reserve(static_cast<qsizetype>(stat.m_uncomp_size));
+        if (rejection.isEmpty()) {
+            struct ExtractCtx {
+                QByteArray buffer;
+                quint64 compressed = 0;
+                QString rejection;
+            };
+            ExtractCtx ctx;
+            ctx.compressed = stat.m_comp_size;
+            ctx.buffer = QByteArray("", 0);
+            if (stat.m_uncomp_size > 0)
+                ctx.buffer.reserve(static_cast<qsizetype>(stat.m_uncomp_size));
 
-        auto writeCb = [](void* opaque, mz_uint64 /*file_ofs*/, const void* pBuf, size_t n) -> size_t {
-            auto* c = static_cast<ExtractCtx*>(opaque);
-            if (n > c->maxBytes - static_cast<size_t>(c->buffer.size())) {
-                c->overflow = true;
-                return 0;
-            }
-            c->buffer.append(static_cast<const char*>(pBuf), static_cast<qsizetype>(n));
-            return n;
-        };
+            auto writeCb = [](void* opaque, mz_uint64 /*file_ofs*/, const void* pBuf, size_t n) -> size_t {
+                auto* c = static_cast<ExtractCtx*>(opaque);
+                c->rejection = entrySizeRejection(
+                    static_cast<quint64>(c->buffer.size()) + n, c->compressed);
+                if (!c->rejection.isEmpty()) return 0;
+                c->buffer.append(static_cast<const char*>(pBuf), static_cast<qsizetype>(n));
+                return n;
+            };
 
-        if (!mz_zip_reader_extract_to_callback(
-                &m_zip->archive, static_cast<mz_uint>(fileIdx), writeCb, &ctx, 0) || ctx.overflow) {
-            return {};
+            const bool ok = mz_zip_reader_extract_to_callback(
+                &m_zip->archive, static_cast<mz_uint>(fileIdx), writeCb, &ctx, 0);
+            rejection = ctx.rejection;
+            if (ok && rejection.isEmpty())
+                result = std::move(ctx.buffer);
         }
-        result = std::move(ctx.buffer);
     }
+    if (!rejection.isEmpty()) {
+        reportRejection(epubPath, rejection);
+        return {};
+    }
+    if (result.isNull()) return {};
 
     // ③ キャッシュへ書き込み（上限超過時は末尾の最古エントリから追い出す）
     if (result.size() <= kCacheLimit) {
@@ -243,6 +252,28 @@ QByteArray EpubReader::fileData(const QString& epubPath) const {
         }
     }
     return result;
+}
+
+QString EpubReader::entrySizeRejection(quint64 uncompressed, quint64 compressed) {
+    if (uncompressed > kMaxEntrySize)
+        return QStringLiteral("展開後のサイズが上限（%1 MB）を超えています")
+            .arg(kMaxEntrySize / (1024 * 1024));
+    if (uncompressed > kRatioCheckMinSize &&
+        uncompressed / qMax<quint64>(compressed, 1) > kMaxCompressionRatio)
+        return QStringLiteral("展開後に元の %1 倍を超えて膨らむため、壊れているか細工されたファイルの可能性があります")
+            .arg(kMaxCompressionRatio);
+    return {};
+}
+
+void EpubReader::reportRejection(const QString& epubPath, const QString& reason) const {
+    {
+        QMutexLocker lk(&m_cacheLock);
+        if (m_rejectedEntries.contains(epubPath)) return;
+        m_rejectedEntries.insert(epubPath);
+    }
+    qWarning() << "EpubReader: refused to extract" << epubPath << "-" << reason;
+    // Emitting does not modify the reader; receivers in other threads get a queued call.
+    emit const_cast<EpubReader*>(this)->entryRejected(epubPath, reason);
 }
 
 QString EpubReader::mimeTypeForPath(const QString& path) const {

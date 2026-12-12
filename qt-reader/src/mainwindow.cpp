@@ -145,6 +145,12 @@ void MainWindow::openEpub(const QString& path) {
     EpubReader* oldReader = m_reader;
     m_reader = nextReader.release();
     m_urlScheme->setReader(m_reader);
+    // Emitted from the IO / prefetch threads too; the receiver context makes it queued.
+    connect(m_reader, &EpubReader::entryRejected, this,
+            [this](const QString& epubPath, const QString& reason) {
+        statusBar()->showMessage(
+            tr("「%1」を表示できません: %2").arg(QFileInfo(epubPath).fileName(), reason), 10000);
+    });
     if (oldReader) {
         oldReader->close();
         oldReader->deleteLater();
