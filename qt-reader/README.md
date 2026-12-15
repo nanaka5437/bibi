@@ -128,4 +128,4 @@ MIT（本プロジェクトと同じ）。依存ライブラリ:
 ## HTML5版
 
 ブラウザー版は [Bibi HTML5 Reader](../html5-reader/README.md) を参照してください。
-公開URL: https://nanamitm.github.io/bibi/
+公開URL: https://nanaka5437.github.io/bibi/

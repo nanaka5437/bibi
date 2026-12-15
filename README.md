@@ -5,7 +5,7 @@ EPUB Reader on your website.
 
 This fork also includes **Bibi Qt Reader**, a native desktop EPUB reader built with Qt 6/C++.
 Prebuilt Windows and Linux packages are available from the
-[nanamitm/bibi release page](https://github.com/nanamitm/bibi/releases).
+[nanaka5437/bibi release page](https://github.com/nanaka5437/bibi/releases).
 
 
 
@@ -49,7 +49,7 @@ Bibi Qt Reader Desktop App
 This repository contains `qt-reader/`, a Qt 6 desktop EPUB reader based on Bibi's reading experience.
 It is useful when you want to open local EPUB files as a native application instead of hosting Bibi on a web server.
 
-Download prebuilt packages from the [release page](https://github.com/nanamitm/bibi/releases):
+Download prebuilt packages from the [release page](https://github.com/nanaka5437/bibi/releases):
 
 * `BibiQtReader-windows-x64.zip` for Windows
 * `BibiQtReader-linux-x86_64.AppImage` for Linux

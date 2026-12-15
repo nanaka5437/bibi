@@ -3,7 +3,7 @@
 Qt Readerの主要な読書機能をブラウザー向けに実装した、独立したHTML5アプリです。
 Qt/C++のバイナリではなく、epub.jsでEPUBを表示します。
 
-公開URL: https://nanamitm.github.io/bibi/
+公開URL: https://nanaka5437.github.io/bibi/
 
 ## 機能
 
